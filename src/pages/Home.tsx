@@ -1,38 +1,28 @@
+import RuntimeSlot from '../components/RuntimeSlot';
 import { preload } from 'react-dom';
-import { AnimatePresence, motion, useScroll, useTransform } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion, useScroll, useSpring, useTransform } from 'framer-motion';
 import { ArrowRight, ChevronDown, MoveUpRight, Search, ShieldCheck, Sparkles, Award, Compass, KeyRound, Building2, Users } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { slugify } from '../data/properties';
+import { useSiteContent } from '../context/SiteContentContext';
+import { propertyFromApi, type ApiProperty } from '../lib/content';
 import { useLanguage } from '../context/LanguageContext';
 import { apiRequest } from '../lib/api';
-import { resolvePropertyImageUrl, handleImageError } from '../lib/media';
+import { handleImageError } from '../lib/media';
 import heroImg from '@/assets/hero.jpg';
 import teamImg from '@/assets/team.jpg';
+import corporateTeamImg from '@/assets/team-foreground.webp';
+import teamStageImg from '@/assets/team-stage.webp';
+import yaixyPortraitImg from '../../Yaixy Cabrera.png';
 import GoldOrnament from '../components/layout/GoldOrnament';
 
 // rotatingHeroTitles removed; titles are now obtained via translations within the component.
 
-const featuredProperties: Array<{ id: string; slug?: string; city: string; neighborhood: string; name: string; price: string; detail: string; tag: string; img: string; has360?: boolean }> = [
-  {
-    id: 'residence-1', city: 'Miami Beach', neighborhood: 'Star Island', name: 'Villa Sole di Mare', price: '$18,950,000', detail: '6 Beds Â· 7.5 Baths Â· 8,450 SQ FT', tag: 'WATERFRONT TROPHY', img: 'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1600&q=85',
-  },
-  {
-    id: 'residence-2', city: 'Palm Beach', neighborhood: 'Ocean Boulevard', name: 'The Breakers Ocean Estate', price: '$24,500,000', detail: '7 Beds Â· 9 Baths Â· 11,200 SQ FT', tag: 'PALM BEACH COMPOUND', img: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=85',
-  },
-  {
-    id: 'residence-3', city: 'Brickell', neighborhood: 'Brickell Key', name: 'Aura Crown Penthouse', price: '$14,200,000', detail: '4 Beds Â· 6 Baths Â· 6,100 SQ FT', tag: 'SKYLINE SANCTUARY', img: 'https://images.unsplash.com/photo-1600607688969-a5bfcd646154?auto=format&fit=crop&w=1600&q=85', has360: true,
-  },
-  {
-    id: 'residence-4', city: 'Coral Gables', neighborhood: 'Snapper Creek Lakes', name: 'Palazzo di Palma', price: '$11,800,000', detail: '5 Beds Â· 6 Baths Â· 7,800 SQ FT', tag: 'PRIVATE ENCLAVE', img: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1600&q=85',
-  },
-  {
-    id: 'residence-5', city: 'Naples', neighborhood: 'Port Royal Club', name: 'Port Royal Sanctuary', price: '$29,000,000', detail: '6 Beds Â· 8 Baths Â· 9,950 SQ FT', tag: 'PORT ROYAL TROPHY', img: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=1600&q=85',
-  },
-  {
-    id: 'residence-6', city: 'Miami Beach', neighborhood: 'Venetian Islands', name: 'The Venetian Isle Retreat', price: '$16,500,000', detail: '5 Beds Â· 6 Baths Â· 6,400 SQ FT', tag: 'VENETIAN ISLANDS', img: 'https://images.unsplash.com/photo-1600585154526-990dced4db0d?auto=format&fit=crop&w=1600&q=85',
-  },
-];
+function featuredFromApi(remote: ApiProperty) {
+  const property = propertyFromApi(remote);
+  return { ...property, detail: `${property.beds} Beds / ${property.baths} Baths / ${property.sqft} SQ FT` };
+}
 
 const destinations = [
   { name: 'Tampa Bay', count: '12 Waterfront Residences', tag: 'COASTAL ICONS', img: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=85' },
@@ -203,11 +193,12 @@ function TestimonialsCarousel({
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export default function Home() {
+  const initialContent = useSiteContent();
   preload(heroImg, { as: 'image', fetchPriority: 'high' });
   const [testimonials, setTestimonials] = useState<Array<{
     id: number; type: string; src: string; poster: string | null;
     alt: string | null; captionEs: string | null; captionEn: string | null;
-  }>>([]);
+  }>>(initialContent.testimonials || []);
   useEffect(() => {
     const controller = new AbortController();
     apiRequest<typeof testimonials>('/testimonios-media', { signal: controller.signal })
@@ -227,6 +218,26 @@ export default function Home() {
   const { language, t } = useLanguage();
   const heroRef = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ['start start', 'end start'] });
+  const teamRef = useRef<HTMLElement>(null);
+  const reduceTeamMotion = useReducedMotion();
+  const { scrollYProgress: teamScrollProgress } = useScroll({ target: teamRef, offset: ['start end', 'end start'] });
+  const teamScroll = useSpring(teamScrollProgress, { stiffness: 100, damping: 28, mass: 0.3 });
+  const teamStageY = useTransform(teamScroll, [0, 1], ['-1%', '1%']);
+  const teamStageScale = useTransform(teamScroll, [0, 1], [1.1, 1.14]);
+  const teamPeopleY = useTransform(teamScroll, [0, 0.5, 1], ['1.4%', '0%', '-1.4%']);
+  const teamPeopleScale = useTransform(teamScroll, [0, 0.5, 1], [0.99, 1, 1.015]);
+  const teamCopyY = useTransform(teamScroll, [0, 0.5, 1], [10, 0, -10]);
+  const teamViewport = { once: true, amount: 0.15, margin: '0px 0px -24px' as const };
+  const teamEntrance = (delay = 0, distance = 20) => ({
+    initial: reduceTeamMotion ? false : { opacity: 0, y: distance },
+    whileInView: { opacity: 1, y: 0 },
+    viewport: teamViewport,
+    transition: {
+      duration: reduceTeamMotion ? 0 : 0.7,
+      delay: reduceTeamMotion ? 0 : delay,
+      ease: [0.16, 1, 0.3, 1] as const,
+    },
+  });
   const [wordIndex, setWordIndex] = useState(0);
   const rotatingTitles = [
     t('rotatingTitle1'),
@@ -237,47 +248,22 @@ export default function Home() {
   const [searchLocation, setSearchLocation] = useState('All');
   const [searchType, setSearchType] = useState('All');
   const [searchPrice, setSearchPrice] = useState('All');
-  const [remoteFeaturedProperties, setRemoteFeaturedProperties] = useState<typeof featuredProperties | null>(null);
+  const [remoteFeaturedProperties, setRemoteFeaturedProperties] = useState(() => (initialContent.featuredProperties || []).map(featuredFromApi));
 
   useEffect(() => {
-    apiRequest<Array<{
-      id: number;
-      title: string;
-      slug: string;
-      price: string;
-      location: string;
-      type: string;
-      beds: number;
-      baths: number;
-      sqft: number;
-      image: string | null;
-      gallery: Array<{ src?: string; type: string }>;
-    }>>('/properties?featured=1')
-      .then((properties) => {
-        const mappedProperties = properties.map((property) => ({
-          id: String(property.id),
-          slug: property.slug,
-          city: property.location.split(',')[0]?.trim() || property.location,
-          neighborhood: property.location.split(',').slice(1).join(',').trim() || 'Tampa Bay',
-          name: property.title,
-          price: `$${Number(property.price).toLocaleString('en-US')}`,
-          detail: `${property.beds} Beds Â· ${property.baths} Baths Â· ${Number(property.sqft).toLocaleString('en-US')} SQ FT`,
-          tag: property.type.toUpperCase(),
-          img: resolvePropertyImageUrl(property.image || property.gallery.find((media) => media.src && media.type === 'image')?.src),
-          has360: property.gallery.some(
-            (media) =>
-              media.type === 'image360' ||
-              media.type === 'photo360' ||
-              media.type === 'iframe360' ||
-              Boolean(media.src && (media.src.includes('/image360s/') || media.src.includes('360')))
-          ),
-        }));
-        setRemoteFeaturedProperties(mappedProperties.length ? mappedProperties.slice(0, 3) : null);
+    const controller = new AbortController();
+    apiRequest<ApiProperty[]>('/properties?featured=1', { signal: controller.signal })
+      .then(properties => {
+        if (controller.signal.aborted) return;
+
+        const featuredProperties = properties.filter(property => property.featured !== false);
+        setRemoteFeaturedProperties(featuredProperties.map(featuredFromApi));
       })
-      .catch(() => setRemoteFeaturedProperties(null));
+      .catch(() => {});
+    return () => controller.abort();
   }, []);
 
-  const displayedFeaturedProperties = remoteFeaturedProperties || featuredProperties;
+  const displayedFeaturedProperties = remoteFeaturedProperties;
   useEffect(() => {
     const timer = window.setInterval(() => {
       setWordIndex((current) => (current + 1) % rotatingTitles.length);
@@ -398,7 +384,7 @@ export default function Home() {
                 <span className="block text-white/95 text-2xl sm:text-3xl md:text-4xl lg:text-5xl mb-2 font-light not-italic">
                   Discover &amp;
                 </span>
-                <span className="relative inline-block overflow-hidden py-1 min-h-[1.25em]">
+                <span className="relative inline-block max-w-full overflow-hidden py-1 min-h-[1.15em] align-top">
                   <AnimatePresence mode="wait">
                     <motion.span
                       key={rotatingTitles[wordIndex]}
@@ -406,7 +392,7 @@ export default function Home() {
                       animate={{ y: 0, opacity: 1, filter: 'blur(0px)' }}
                       exit={{ y: -55, opacity: 0, filter: 'blur(10px)' }}
                       transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-                      className="inline-block text-gold-gradient font-script text-[1.4em] pr-3"
+                      className="inline-block text-gold-gradient font-accent text-2xl sm:text-3xl md:text-4xl lg:text-5xl leading-[1.2] tracking-[0.01em] px-1"
                     >
                       {rotatingTitles[wordIndex]}
                     </motion.span>
@@ -470,99 +456,212 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ========================================================================= */}
-      {/* 2. REFINED SEARCH CONSOLE (DEEP NAVY & GOLD GLASS) */}
-      {/* ========================================================================= */}
-      <section className="relative z-20 max-w-[1360px] mx-auto px-6 -mt-10 lg:-mt-14">
-        <form
-          onSubmit={handleSearchSubmit}
-          className="gold-glass-card p-6 lg:p-8 rounded-sm shadow-[0_25px_60px_rgba(0,0,0,0.7)]"
-        >
-          <div className="flex items-center justify-between pb-5 mb-5 border-b border-[#B8892F]/25">
-            <div>
-                  <span className="eyebrow">{t('searchProperty')}</span>
-              <h3 className="display text-xl lg:text-2xl text-white font-normal mt-0.5">
-                {t('searchHeading')}
-              </h3>
-            </div>
-            <div className="hidden sm:flex items-center gap-3 text-xs text-[#B8892F]">
-              <Compass size={16} />
-              <span className="tracking-widest uppercase text-[10px]">Private Off-Market Available</span>
-            </div>
+      <section
+        ref={teamRef}
+        aria-labelledby="building-success-heading"
+        data-aos="team-story"
+        lang="en"
+        className="team-story"
+      >
+        <motion.div className="team-story-decoration" {...teamEntrance(0.2, 12)} aria-hidden="true">
+          <GoldOrnament variant="sprig" className="team-story-ornament" />
+        </motion.div>
+        <article data-aos="team-story-text" className="team-story-text team-story-layout">
+          <div className="team-story-visual">
+            <motion.div className="team-story-scene" {...teamEntrance(0, 24)}>
+              <div className="team-story-stage-frame" aria-hidden="true">
+                <motion.img
+                  src={teamStageImg}
+                  alt=""
+                  width={1448}
+                  height={1086}
+                  loading="lazy"
+                  decoding="async"
+                  style={{ y: reduceTeamMotion ? 0 : teamStageY, scale: reduceTeamMotion ? 1.1 : teamStageScale }}
+                  className="team-story-stage"
+                />
+              </div>
+
+              <p className="team-story-motto display">
+                <motion.span {...teamEntrance(0.2, 8)}>Together, we grow.</motion.span>
+                <motion.span className="text-gold-gradient font-accent" {...teamEntrance(0.34, 8)}>Together, we succeed.</motion.span>
+              </p>
+
+              <motion.img
+                src={corporateTeamImg}
+                alt="The Vita Luxury Realty team gathered together"
+                width={2800}
+                height={2100}
+                loading="lazy"
+                decoding="async"
+                initial={reduceTeamMotion ? false : { opacity: 0 }}
+                whileInView={{ opacity: 1 }}
+                viewport={teamViewport}
+                transition={{ duration: reduceTeamMotion ? 0 : 0.9, delay: reduceTeamMotion ? 0 : 0.18 }}
+                style={{ y: reduceTeamMotion ? 0 : teamPeopleY, scale: reduceTeamMotion ? 1 : teamPeopleScale }}
+                className="team-story-people"
+              />
+            </motion.div>
+            <motion.div className="team-story-photo-decoration" {...teamEntrance(0.3, 10)} aria-hidden="true">
+              <GoldOrnament variant="sprig" className="team-story-photo-ornament" />
+            </motion.div>
+
+            <motion.div className="team-story-signature-motion" style={{ y: reduceTeamMotion ? 0 : teamCopyY }}>
+              <motion.figure className="team-story-signature" {...teamEntrance(0.12, 24)}>
+                <motion.img
+                  src={yaixyPortraitImg}
+                  alt="Yaixy Cabrera"
+                  width={1018}
+                  height={1545}
+                  loading="lazy"
+                  decoding="async"
+                  className="team-story-portrait"
+                  {...teamEntrance(0.2, 0)}
+                  initial={reduceTeamMotion ? false : { opacity: 0, scale: 0.86 }}
+                  whileInView={{ opacity: 1, scale: 1 }}
+                />
+                <figcaption>
+                  <motion.span className="team-story-signature-label" {...teamEntrance(0.22, 8)}>VITA Luxury Realty</motion.span>
+                  <motion.span className="team-story-signature-name display" {...teamEntrance(0.32, 10)}>Yaixy Cabrera</motion.span>
+                  <motion.p className="team-story-tagline" {...teamEntrance(0.42, 10)}>We Don’t Just Build Agents, We Develop Professionals.</motion.p>
+                </figcaption>
+              </motion.figure>
+            </motion.div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6 items-end">
-            {/* Location */}
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-accent font-semibold tracking-[0.2em] text-white/60 uppercase">
-                {t('searchLocationLabel')}
-              </label>
-              <select
-                value={searchLocation}
-                onChange={(e) => setSearchLocation(e.target.value)}
-                className="luxury-input cursor-pointer"
-              >
-                <option value="All" className="bg-[#132548] text-white">All Tampa Bay Destinations</option>
-                <option value="Tampa" className="bg-[#132548] text-white">Tampa & South Tampa</option>
-                <option value="Clearwater" className="bg-[#132548] text-white">Clearwater Beach</option>
-                <option value="St. Petersburg" className="bg-[#132548] text-white">St. Petersburg</option>
-                <option value="Davis Islands" className="bg-[#132548] text-white">Davis Islands</option>
-                <option value="Tampa Bay" className="bg-[#132548] text-white">Tampa Bay Waterfront</option>
-              </select>
+          <motion.div className="team-story-intro" style={{ y: reduceTeamMotion ? 0 : teamCopyY }}>
+            <motion.span className="team-story-eyebrow" {...teamEntrance(0, 12)}>The people behind VITA</motion.span>
+            <h2 id="building-success-heading" className="team-story-heading display font-normal">
+              <motion.span {...teamEntrance(0.08, 24)}>Building Success</motion.span>{' '}
+              <motion.span className="team-story-heading-accent inline-block text-gold-gradient font-accent text-[1em] leading-[1.2] tracking-[0.01em] px-1" {...teamEntrance(0.2, 24)}>Together.</motion.span>
+            </h2>
+
+            <motion.div
+              className="team-story-rule"
+              aria-hidden="true"
+              {...teamEntrance(0.26, 0)}
+              initial={reduceTeamMotion ? false : { opacity: 0, scaleX: 0 }}
+              whileInView={{ opacity: 1, scaleX: 1 }}
+              style={{ originX: 0 }}
+            >
+              <span />
+            </motion.div>
+            <motion.p className="team-story-lead display" {...teamEntrance(0.28, 16)}>Growing Beyond Expectations.</motion.p>
+
+            <div className="team-story-description">
+              <motion.p {...teamEntrance(0.34, 18)}>
+                At Vita Luxury Realty, we believe success begins with teamwork, dedication, and a commitment to excellence. Our team of passionate real estate professionals combines local market knowledge, innovative strategies, and personalized service to deliver exceptional experiences throughout the Tampa Bay area.
+              </motion.p>
+              <motion.p {...teamEntrance(0.44, 18)}>
+                More than helping clients buy and sell properties, we build lasting relationships, turn dreams into reality, and create opportunities for a brighter future.
+              </motion.p>
             </div>
 
-            {/* Property Type */}
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-accent font-semibold tracking-[0.2em] text-white/60 uppercase">
-                {t('searchTypeLabel')}
-              </label>
-              <select
-                value={searchType}
-                onChange={(e) => setSearchType(e.target.value)}
-                className="luxury-input cursor-pointer"
-              >
-                <option value="All" className="bg-[#132548] text-white">Any Architectural Style</option>
-                <option value="Waterfront Estate" className="bg-[#132548] text-white">Waterfront Estate</option>
-                <option value="Skyline Penthouse" className="bg-[#132548] text-white">Skyline Penthouse</option>
-                <option value="Modern Villa" className="bg-[#132548] text-white">Modern Architectural Villa</option>
-                <option value="Historic Compound" className="bg-[#132548] text-white">Historic Compound</option>
-              </select>
+            <div className="team-story-actions">
+              <motion.div className="team-story-action" {...teamEntrance(0.5, 16)}>
+                <Link to="/agents" className="luxury-btn-primary group">
+                  <span>MEET OUR TEAM</span><ArrowRight size={15} aria-hidden="true" className="transition-transform duration-300 group-hover:translate-x-1 group-focus-visible:translate-x-1 motion-reduce:transition-none motion-reduce:transform-none" />
+                </Link>
+              </motion.div>
+              <motion.div className="team-story-action" {...teamEntrance(0.6, 16)}>
+                <Link to="/contact" className="luxury-btn-outline">PRIVATE CONSULTATION</Link>
+              </motion.div>
             </div>
-
-            {/* Price Bracket */}
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-accent font-semibold tracking-[0.2em] text-white/60 uppercase">
-                {t('searchPriceLabel')}
-              </label>
-              <select
-                value={searchPrice}
-                onChange={(e) => setSearchPrice(e.target.value)}
-                className="luxury-input cursor-pointer"
-              >
-                <option value="All" className="bg-[#132548] text-white">Any Valuation</option>
-                <option value="5M+" className="bg-[#132548] text-white">$5,000,000+</option>
-                <option value="10M+" className="bg-[#132548] text-white">$10,000,000+</option>
-                <option value="20M+" className="bg-[#132548] text-white">$20,000,000+</option>
-                <option value="50M+" className="bg-[#132548] text-white">$50,000,000+ (Trophy)</option>
-              </select>
-            </div>
-
-            {/* Search Button */}
-            <div>
-              <button type="submit" className="luxury-btn-primary w-full !py-3">
-                <Search size={15} />
-                <span>{t('searchButton')}</span>
-              </button>
-            </div>
-          </div>
-        </form>
+          </motion.div>
+        </article>
       </section>
 
       {/* ========================================================================= */}
-      {/* 3. FEATURED CURATED COLLECTION */}
+      {/* 2. PROPERTY SEARCH & FEATURED COLLECTION */}
       {/* ========================================================================= */}
-      <section className="luxury-section">
+      <section className="luxury-section home-featured" data-aos="home-featured">
         <div className="section-container">
+          <form
+            onSubmit={handleSearchSubmit}
+            aria-label={language === 'es' ? 'Buscar propiedades' : 'Search properties'}
+            data-aos="property-search"
+            className="home-property-search gold-glass-card p-6 lg:p-8 rounded-sm shadow-[0_25px_60px_rgba(0,0,0,0.7)]"
+          >
+            <div className="flex items-center justify-between pb-5 mb-5 border-b border-[#B8892F]/25">
+              <div>
+                <span className="eyebrow">{t('searchProperty')}</span>
+                <h3 className="display text-xl lg:text-2xl text-white font-normal mt-0.5">
+                  {t('searchHeading')}
+                </h3>
+              </div>
+              <div className="hidden sm:flex items-center gap-3 text-xs text-[#B8892F]">
+                <Compass size={16} />
+                <span className="tracking-widest uppercase text-[10px]">Private Off-Market Available</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6 items-end">
+              {/* Location */}
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-accent font-semibold tracking-[0.2em] text-white/60 uppercase">
+                  {t('searchLocationLabel')}
+                </label>
+                <select
+                  value={searchLocation}
+                  onChange={(e) => setSearchLocation(e.target.value)}
+                  className="luxury-input cursor-pointer"
+                >
+                  <option value="All" className="bg-[#132548] text-white">All Tampa Bay Destinations</option>
+                  <option value="Tampa" className="bg-[#132548] text-white">Tampa & South Tampa</option>
+                  <option value="Clearwater" className="bg-[#132548] text-white">Clearwater Beach</option>
+                  <option value="St. Petersburg" className="bg-[#132548] text-white">St. Petersburg</option>
+                  <option value="Davis Islands" className="bg-[#132548] text-white">Davis Islands</option>
+                  <option value="Tampa Bay" className="bg-[#132548] text-white">Tampa Bay Waterfront</option>
+                </select>
+              </div>
+
+              {/* Property Type */}
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-accent font-semibold tracking-[0.2em] text-white/60 uppercase">
+                  {t('searchTypeLabel')}
+                </label>
+                <select
+                  value={searchType}
+                  onChange={(e) => setSearchType(e.target.value)}
+                  className="luxury-input cursor-pointer"
+                >
+                  <option value="All" className="bg-[#132548] text-white">Any Architectural Style</option>
+                  <option value="Waterfront Estate" className="bg-[#132548] text-white">Waterfront Estate</option>
+                  <option value="Skyline Penthouse" className="bg-[#132548] text-white">Skyline Penthouse</option>
+                  <option value="Modern Villa" className="bg-[#132548] text-white">Modern Architectural Villa</option>
+                  <option value="Historic Compound" className="bg-[#132548] text-white">Historic Compound</option>
+                </select>
+              </div>
+
+              {/* Price Bracket */}
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-accent font-semibold tracking-[0.2em] text-white/60 uppercase">
+                  {t('searchPriceLabel')}
+                </label>
+                <select
+                  value={searchPrice}
+                  onChange={(e) => setSearchPrice(e.target.value)}
+                  className="luxury-input cursor-pointer"
+                >
+                  <option value="All" className="bg-[#132548] text-white">Any Valuation</option>
+                  <option value="5M+" className="bg-[#132548] text-white">$5,000,000+</option>
+                  <option value="10M+" className="bg-[#132548] text-white">$10,000,000+</option>
+                  <option value="20M+" className="bg-[#132548] text-white">$20,000,000+</option>
+                  <option value="50M+" className="bg-[#132548] text-white">$50,000,000+ (Trophy)</option>
+                </select>
+              </div>
+
+              {/* Search Button */}
+              <div>
+                <button type="submit" className="luxury-btn-primary w-full !py-3">
+                  <Search size={15} />
+                  <span>{t('searchButton')}</span>
+                </button>
+              </div>
+            </div>
+          </form>
+
+          {/* Featured curated collection */}
           <div className="section-header flex flex-col md:flex-row md:items-end justify-between gap-6">
             <motion.div {...revealMotion}>
               <span className="eyebrow">{t('featuredListings')}</span>
@@ -576,6 +675,7 @@ export default function Home() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+            <RuntimeSlot name="featured">
             {displayedFeaturedProperties.map((prop, idx) => (
               <motion.article
                 key={prop.id}
@@ -640,11 +740,12 @@ export default function Home() {
                 </div>
               </motion.article>
             ))}
+            </RuntimeSlot>
           </div>
 
           <div className="mt-14 text-center">
             <Link to="/properties" className="luxury-btn-primary">
-              <span>EXPLORE ALL 42 RESIDENCES</span>
+              <span>EXPLORE ALL RESIDENCES</span>
               <ArrowRight size={15} />
             </Link>
           </div>
@@ -989,6 +1090,7 @@ export default function Home() {
       {/* ========================================================================= */}
       {/* 7. PRIVATE CLIENT TESTIMONIAL CAROUSEL */}
       {/* ========================================================================= */}
+      <RuntimeSlot name="testimonials" />
       {testimonials.length > 0 && (
         <TestimonialsCarousel testimonials={testimonials} language={language} revealMotion={revealMotion} />
       )}

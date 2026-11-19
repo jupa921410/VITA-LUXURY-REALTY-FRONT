@@ -62,7 +62,7 @@ export default function Hero() {
               <span className="block text-white/95 text-2xl sm:text-3xl md:text-4xl lg:text-5xl mb-2 font-light not-italic">
                 Discover &amp;
               </span>
-              <span className="text-gold-gradient font-script text-[1.4em]">
+              <span className="inline-block text-gold-gradient font-accent text-2xl sm:text-3xl md:text-4xl lg:text-5xl leading-[1.2] tracking-[0.01em] px-1">
                 Live the VITA
               </span>
             </h1>

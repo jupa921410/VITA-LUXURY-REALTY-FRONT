@@ -145,19 +145,19 @@ export default function PageHero({
           <span className="text-white/55 hidden sm:inline">{badgeText}</span>
         </motion.div>
 
-        {/* Monumental Headline with Precision Serif / Italic Calligraphy */}
+        {/* Hero headline with the same rotating typography as the homepage. */}
         <motion.h1
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.9, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-          className="display text-4xl sm:text-6xl md:text-7xl lg:text-[5.4rem] xl:text-[6.2rem] tracking-tight text-white font-normal leading-[1.03] max-w-6xl"
+          className="display text-4xl sm:text-6xl md:text-7xl lg:text-[4.6rem] xl:text-[5.6rem] tracking-tight text-white font-normal leading-[1.03] max-w-6xl"
         >
           {titlePrefix && (
             <span className="block text-white/95 text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-light mb-1 sm:mb-2">
               {titlePrefix}
             </span>
           )}
-          <span className="relative inline-block overflow-hidden py-1 min-h-[1.2em] align-top">
+          <span className="relative inline-block max-w-full overflow-hidden py-1 min-h-[1.15em] align-top">
             <AnimatePresence mode="wait">
               <motion.span
                 key={rotatingWords[currentWordIndex]}
@@ -165,7 +165,7 @@ export default function PageHero({
                 animate={{ y: 0, opacity: 1, filter: 'blur(0px)' }}
                 exit={{ y: -55, opacity: 0, filter: 'blur(10px)' }}
                 transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-                className="inline-block text-gold-gradient font-script text-[1.35em] px-2"
+                className="inline-block text-gold-gradient font-accent text-3xl sm:text-5xl md:text-6xl lg:text-7xl leading-[1.2] tracking-[0.01em] px-1"
               >
                 {rotatingWords[currentWordIndex]}
               </motion.span>

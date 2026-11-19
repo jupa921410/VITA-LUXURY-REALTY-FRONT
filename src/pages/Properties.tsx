@@ -1,15 +1,19 @@
+import RuntimeSlot from '../components/RuntimeSlot';
 import { useState, useMemo, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MoveUpRight, SlidersHorizontal, X, Bed, Bath, Maximize2, ShieldCheck, PhoneCall, Calendar, MapPin, Sparkles } from 'lucide-react';
 import PageHero from '../components/layout/PageHero';
-import { allProperties, slugify, type Property } from '../data/properties';
+import { slugify, type Property } from '../data/properties';
 import { apiRequest } from '../lib/api';
-import { resolvePropertyImageUrl, handleImageError } from '../lib/media';
+import { useSiteContent } from '../context/SiteContentContext';
+import { propertyFromApi, type ApiProperty } from '../lib/content';
+import { handleImageError } from '../lib/media';
 
 
 
 export default function Properties() {
+  const initialContent = useSiteContent();
   const [searchParams] = useSearchParams();
   const initialLocation = searchParams.get('location') || 'All';
   const initialType = searchParams.get('type') || 'All';
@@ -18,39 +22,18 @@ export default function Properties() {
   const [selectedType, setSelectedType] = useState(initialType);
   const [sortBy, setSortBy] = useState<'featured' | 'price-desc' | 'price-asc'>('featured');
   const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
-  const [remoteProperties, setRemoteProperties] = useState<Property[] | null>(null);
+  const [remoteProperties, setRemoteProperties] = useState<Property[]>(() => (initialContent.properties || []).map(property => propertyFromApi(property)));
 
   useEffect(() => {
-    apiRequest<Array<{ id: number; title: string; titleEs: string; slug: string; price: string; location: string; type: string; beds: number; baths: number; sqft: number; image: string | null; gallery: Array<{ src?: string; type: string }>; descriptionEn: string | null; featuresEn: string[] }>>('/properties')
-      .then((properties) => setRemoteProperties(properties.map((property) => ({
-        id: String(property.id),
-        slug: property.slug,
-        name: property.title,
-        city: property.location.split(',')[0]?.trim() || property.location,
-        neighborhood: property.location.split(',').slice(1).join(',').trim() || 'Tampa Bay',
-        priceNum: Number(property.price),
-        price: `$${Number(property.price).toLocaleString('en-US')}`,
-        type: property.type,
-        beds: property.beds,
-        baths: property.baths,
-        sqft: Number(property.sqft).toLocaleString('en-US'),
-        img: resolvePropertyImageUrl(property.image || property.gallery.find((media) => media.src && media.type === 'image')?.src),
-        gallery: property.gallery.filter((media) => media.src).map((media) => resolvePropertyImageUrl(media.src)),
-        description: property.descriptionEn || 'Private residence represented by VITA Luxury Realty.',
-        amenities: property.featuresEn || [],
-        tag: property.type.toUpperCase(),
-        has360: property.gallery.some(
-          (m) =>
-            m.type === 'image360' ||
-            m.type === 'photo360' ||
-            m.type === 'iframe360' ||
-            Boolean(m.src && (m.src.includes('/image360s/') || m.src.includes('360')))
-        ),
-      })))).catch(() => setRemoteProperties(null));
+    const controller = new AbortController();
+    apiRequest<ApiProperty[]>('/properties', { signal: controller.signal })
+      .then(properties => { if (!controller.signal.aborted) setRemoteProperties(properties.map(property => propertyFromApi(property))); })
+      .catch(() => {});
+    return () => controller.abort();
   }, []);
 
   const filteredProperties = useMemo(() => {
-    return (remoteProperties || allProperties)
+    return remoteProperties
       .filter((p) => {
         if (selectedCity !== 'All' && !p.city.toLowerCase().includes(selectedCity.toLowerCase())) {
           return false;
@@ -151,7 +134,7 @@ export default function Properties() {
         <div className="section-container">
           <div className="flex items-center justify-between mb-8 pb-4 border-b border-white/10">
             <p className="text-xs text-white/60 tracking-wider">
-              SHOWING <strong className="text-[#B8892F]">{filteredProperties.length}</strong> EXCLUSIVE RESIDENCES
+              SHOWING <strong className="text-[#B8892F]"><RuntimeSlot name="property-count">{filteredProperties.length}</RuntimeSlot></strong> EXCLUSIVE RESIDENCES
             </p>
             {(selectedCity !== 'All' || selectedType !== 'All') && (
               <button
@@ -163,6 +146,7 @@ export default function Properties() {
             )}
           </div>
 
+          <RuntimeSlot name="properties">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
             {filteredProperties.map((property, idx) => (
               <motion.article
@@ -256,6 +240,7 @@ export default function Properties() {
               </button>
             </div>
           )}
+          </RuntimeSlot>
         </div>
       </section>
 

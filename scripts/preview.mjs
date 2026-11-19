@@ -1,0 +1,11 @@
+import { spawn } from 'node:child_process';
+import { resolve } from 'node:path';
+import { phpBinary } from './php.mjs';
+const args = process.argv.slice(2);
+const option = (name, fallback) => args.includes(name) ? args[args.indexOf(name) + 1] : fallback;
+const host = option('--host', '127.0.0.1'); const port = option('--port', '4173');
+const tlsOptions = process.env.PHP_CA_BUNDLE ? ['-d', 'curl.cainfo=' + resolve(process.env.PHP_CA_BUNDLE), '-d', 'openssl.cafile=' + resolve(process.env.PHP_CA_BUNDLE)] : [];
+const server = spawn(phpBinary(), [...tlsOptions, '-S', `${host}:${port}`, '-t', resolve('dist'), resolve('dist/index.php')], { stdio: 'inherit', windowsHide: true });
+console.log(`Dynamic PHP preview: http://${host}:${port}`);
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { server.kill(); process.exit(); });
+server.on('exit', code => process.exit(code ?? 1));

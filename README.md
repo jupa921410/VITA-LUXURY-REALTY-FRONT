@@ -1,5 +1,9 @@
 # React + TypeScript + Vite
 
+La distribución utiliza ahora Apache y PHP 8.1+ para entregar el HTML y el sitemap desde la API en cada consulta. Ver [publicación y verificación del hosting](docs/PUBLICAR-PHP.md). Las propiedades y artículos siguen siendo dinámicos y no requieren recompilar al cambiar en el panel.
+
+La [revisión de los avisos de indexación de Search Console](docs/SEARCH-CONSOLE-INDEXING.md) documenta los hallazgos de producción, las correcciones y los pasos de publicación y validación.
+
 ## Backend API
 
 The frontend consumes the public Laravel API from `VITA-LUXURY-REALTY-BACK`.

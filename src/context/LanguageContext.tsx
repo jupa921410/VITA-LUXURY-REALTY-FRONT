@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { localizedPath } from '../lib/locales';
 
 export type Language = 'en' | 'es';
 
@@ -394,11 +395,8 @@ interface LanguageContextValue {
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
-export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguageState] = useState<Language>(() => {
-    const saved = typeof window === 'undefined' ? null : window.localStorage.getItem('vita-language');
-    return saved === 'es' ? 'es' : 'en';
-  });
+export function LanguageProvider({ children, initialLanguage = 'en' }: { children: ReactNode; initialLanguage?: Language }) {
+  const [language, setLanguageState] = useState<Language>(initialLanguage);
 
   useEffect(() => {
     document.documentElement.lang = language === 'es' ? 'es' : 'en-US';
@@ -408,6 +406,8 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     setLanguageState(nextLanguage);
     window.localStorage.setItem('vita-language', nextLanguage);
     document.documentElement.lang = nextLanguage === 'es' ? 'es' : 'en-US';
+    const destination = localizedPath(window.location.pathname, nextLanguage) + window.location.search + window.location.hash;
+    if (destination !== window.location.pathname + window.location.search + window.location.hash) window.location.assign(destination);
   };
 
   return (

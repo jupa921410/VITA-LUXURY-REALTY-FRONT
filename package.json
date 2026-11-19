@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build && node scripts/build-seo.mjs",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "test:api": "node --test scripts/verify-api-errors.mjs",
+    "preview": "node scripts/preview.mjs",
+    "test:seo": "node scripts/verify-seo.mjs",
+    "verify:production": "node --use-system-ca scripts/verify-production.mjs"
   },
   "dependencies": {
     "@react-three/fiber": "^9.7.0",

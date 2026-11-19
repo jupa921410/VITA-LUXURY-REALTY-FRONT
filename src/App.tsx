@@ -16,6 +16,8 @@ import PropertyDetail from './pages/PropertyDetail';
 import JoinTeam from './pages/JoinTeam';
 import SeoManager from './components/SeoManager';
 import NotFound from './pages/NotFound';
+import SpanishPage from './pages/SpanishPage';
+import { useLanguage } from './context/LanguageContext';
 
 // Automatically scrolls to top on route navigation
 function ScrollToTop() {
@@ -85,7 +87,8 @@ function ScrollRevealObserver() {
           }
         });
       },
-      { threshold: 0.12, rootMargin: '0px 0px -48px' },
+      // Long catalogs can exceed the viewport, so reveal on any intersection.
+      { threshold: 0, rootMargin: '0px 0px -48px' },
     );
 
     revealableElements.forEach((element) => observer.observe(element));
@@ -191,6 +194,7 @@ function MagneticButtons() {
 }
 
 function App() {
+  const { language } = useLanguage();
   return (
     <>
       <ScrollToTop />
@@ -203,17 +207,17 @@ function App() {
       <div className="min-h-screen flex flex-col justify-between">
         <div className="flex-grow">
           <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/properties" element={<Properties />} />
+            <Route path="/" element={language === 'es' ? <SpanishPage /> : <Home />} />
+            <Route path="/properties" element={language === 'es' ? <SpanishPage /> : <Properties />} />
             <Route path="/properties/:slug" element={<PropertyDetail />} />
-            <Route path="/sell" element={<Sell />} />
-            <Route path="/buy" element={<Buy />} />
-            <Route path="/agents" element={<Agents />} />
-            <Route path="/about" element={<About />} />
-            <Route path="/insights" element={<Insights />} />
+            <Route path="/sell" element={language === 'es' ? <SpanishPage /> : <Sell />} />
+            <Route path="/buy" element={language === 'es' ? <SpanishPage /> : <Buy />} />
+            <Route path="/agents" element={language === 'es' ? <SpanishPage /> : <Agents />} />
+            <Route path="/about" element={language === 'es' ? <SpanishPage /> : <About />} />
+            <Route path="/insights" element={language === 'es' ? <SpanishPage /> : <Insights />} />
             <Route path="/insights/:slug" element={<InsightDetail />} />
-            <Route path="/contact" element={<Contact />} />
-            <Route path="/join-team" element={<JoinTeam />} />
+            <Route path="/contact" element={language === 'es' ? <SpanishPage /> : <Contact />} />
+            <Route path="/join-team" element={language === 'es' ? <SpanishPage /> : <JoinTeam />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </div>

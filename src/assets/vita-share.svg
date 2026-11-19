@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs><linearGradient id="navy" x2="1" y2="1"><stop stop-color="#0C1730"/><stop offset="1" stop-color="#18345A"/></linearGradient><linearGradient id="gold"><stop stop-color="#987021"/><stop offset=".5" stop-color="#F0DDA6"/><stop offset="1" stop-color="#B8892F"/></linearGradient></defs>
+  <rect width="1200" height="630" fill="url(#navy)"/>
+  <rect x="36" y="36" width="1128" height="558" fill="none" stroke="#B8892F" stroke-opacity=".55"/>
+  <text x="88" y="142" font-family="Georgia,serif" font-size="22" letter-spacing="5" fill="#F0DDA6">TAMPA BAY REAL ESTATE</text>
+  <text x="80" y="310" font-family="Georgia,serif" font-size="150" letter-spacing="12" fill="url(#gold)">VITA</text>
+  <text x="88" y="383" font-family="Georgia,serif" font-size="48" letter-spacing="7" fill="#FFFFFF">LUXURY REALTY</text>
+  <path d="M88 433H1112" stroke="url(#gold)"/>
+  <text x="88" y="495" font-family="Arial,sans-serif" font-size="24" fill="#F7F3EA">Tampa · Clearwater · St. Petersburg</text>
+  <text x="88" y="548" font-family="Arial,sans-serif" font-size="19" fill="#C4CDE0">vitaluxuryrealty.com</text>
+</svg>

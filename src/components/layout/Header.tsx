@@ -1,3 +1,4 @@
+import { translateStatic } from '../../lib/spanish';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Menu, X, PhoneCall, ArrowUpRight, Mail, MapPin } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -58,7 +59,7 @@ export default function Header() {
       </div>
 
       <div
-        className={`transition-all duration-500 ${
+        className={`relative z-50 transition-all duration-500 ${
           scrolled || open
             ? 'bg-[#05070C]/92 border-b border-[#B8892F]/25 backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.5)] py-3.5'
             : 'bg-[#05070C]/45 border-b border-white/5 py-5'
@@ -82,7 +83,7 @@ export default function Header() {
                 <Link
                   key={href}
                   to={href}
-                  className={`font-accent text-[9px] tracking-[0.12em] uppercase transition-colors ${location.pathname === href ? 'text-[#E8C878]' : 'text-white/65 hover:text-white'}`}
+                  className={`font-accent text-[11px] tracking-[0.12em] uppercase transition-colors ${location.pathname === href ? 'text-[#E8C878]' : 'text-white/65 hover:text-white'}`}
                 >
                   {t(key)}
                 </Link>
@@ -91,28 +92,28 @@ export default function Header() {
           </div>
 
           <div className="flex items-center gap-4">
-            <Link to="/join-team" className="hidden lg:inline-flex luxury-btn-outline !py-2 !px-3 !text-[9px] items-center gap-1.5">
-              JOIN THE TEAM
-            </Link>
+            <Link to="/join-team" className="hidden lg:inline-flex luxury-btn-outline !py-2 !px-3 !text-[9px] items-center gap-1.5">{translateStatic("JOIN THE TEAM", language)}</Link>
             <a
               href="tel:+18134129468"
               className="hidden lg:flex items-center gap-2 text-xs text-white/70 hover:text-[#E8C878] transition-colors"
               title="Call Concierge"
             >
               <PhoneCall size={14} className="text-[#B8892F]" />
-              <span className="font-accent tracking-widest text-[10px]">(813) 412-9468</span>
+              <span className="font-accent tracking-widest text-[10px]">{translateStatic("(813) 412-9468", language)}</span>
             </a>
 
             <div className="flex items-center border border-[#B8892F]/35 bg-[#0F2340]/45 p-0.5" aria-label="Language selector">
-              <button type="button" onClick={() => setLanguage('en')} className={`px-2 py-1 font-accent text-[9px] tracking-widest transition-colors ${language === 'en' ? 'bg-[#B8892F] text-[#05070C]' : 'text-white/60 hover:text-white'}`}>EN</button>
-              <button type="button" onClick={() => setLanguage('es')} className={`px-2 py-1 font-accent text-[9px] tracking-widest transition-colors ${language === 'es' ? 'bg-[#B8892F] text-[#05070C]' : 'text-white/60 hover:text-white'}`}>ES</button>
+              <button type="button" onClick={() => setLanguage('en')} className={`px-2 py-1 font-accent text-[9px] tracking-widest transition-colors ${language === 'en' ? 'bg-[#B8892F] text-[#05070C]' : 'text-white/60 hover:text-white'}`}>{translateStatic("EN", language)}</button>
+              <button type="button" onClick={() => setLanguage('es')} className={`px-2 py-1 font-accent text-[9px] tracking-widest transition-colors ${language === 'es' ? 'bg-[#B8892F] text-[#05070C]' : 'text-white/60 hover:text-white'}`}>{translateStatic("ES", language)}</button>
             </div>
 
             <button
-              onClick={() => setOpen(!open)}
-              className="group relative z-20 flex items-center gap-3 px-4 py-2.5 text-white border border-[#B8892F]/40 bg-[#0F2340]/50 backdrop-blur-md clip-path-none md:hidden"
+              type="button"
+              onClick={() => setOpen(current => !current)}
+              className="group relative z-20 flex min-h-11 items-center gap-3 px-4 py-2.5 text-white border border-[#B8892F]/40 bg-[#0F2340]/50 backdrop-blur-md clip-path-none md:hidden"
               style={{ clipPath: 'polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px)' }}
               aria-label={open ? 'Close menu' : 'Open menu'}
+              aria-controls="mobile-menu"
               aria-expanded={open}
             >
               {open ? <X size={17} className="text-[#E8C878]" /> : <Menu size={17} />}
@@ -126,6 +127,7 @@ export default function Header() {
       <AnimatePresence>
         {open && (
           <motion.div
+            id="mobile-menu"
             initial={{ clipPath: 'inset(0 0 100% 0)' }}
             animate={{ clipPath: 'inset(0 0 0% 0)' }}
             exit={{ clipPath: 'inset(0 0 100% 0)' }}
@@ -187,29 +189,21 @@ export default function Header() {
                   <div className="space-y-4 text-sm text-white/65">
                     <div className="flex items-start gap-3">
                       <MapPin size={15} className="text-[#B8892F] mt-0.5 shrink-0" />
-                      <span>8900 N ARMENAI AVE, STE 206<br />Tampa, FL 33604</span>
+                      <span>{translateStatic("8900 N ARMENAI AVE, STE 206", language)}<br />{translateStatic("Tampa, FL 33604", language)}</span>
                     </div>
                     <a href="tel:+18134129468" className="flex items-center gap-3 hover:text-[#E8C878] transition-colors">
-                      <PhoneCall size={15} className="text-[#B8892F] shrink-0" />
-                      (813) 412-9468
-                    </a>
+                      <PhoneCall size={15} className="text-[#B8892F] shrink-0" />{translateStatic("(813) 412-9468", language)}</a>
                     <a href="mailto:yaixy@vitaluxuryrealty.com" className="flex items-center gap-3 hover:text-[#E8C878] transition-colors">
-                      <Mail size={15} className="text-[#B8892F] shrink-0" />
-                      yaixy@vitaluxuryrealty.com
-                    </a>
+                      <Mail size={15} className="text-[#B8892F] shrink-0" />{translateStatic("yaixy@vitaluxuryrealty.com", language)}</a>
                   </div>
                 </div>
 
                 <div className="space-y-5">
-                  <p className="font-accent text-[10px] tracking-[0.24em] text-white/40">
-                    TAMPA · CLEARWATER · ST. PETERSBURG · TAMPA BAY
-                  </p>
+                  <p className="font-accent text-[10px] tracking-[0.24em] text-white/40">{translateStatic("TAMPA · CLEARWATER · ST. PETERSBURG · TAMPA BAY", language)}</p>
                   <Link to="/contact" onClick={() => setOpen(false)} className="luxury-btn-primary w-full justify-center">
                     <span>{t('consultation')}</span>
                   </Link>
-                  <Link to="/join-team" onClick={() => setOpen(false)} className="luxury-btn-outline w-full justify-center">
-                    JOIN THE TEAM
-                  </Link>
+                  <Link to="/join-team" onClick={() => setOpen(false)} className="luxury-btn-outline w-full justify-center">{translateStatic("JOIN THE TEAM", language)}</Link>
                 </div>
               </motion.div>
             </div>

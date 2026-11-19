@@ -1,3 +1,4 @@
+import RuntimeSlot from '../components/RuntimeSlot';
 import { useState, useEffect, type FormEvent } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, BookOpen, Calendar, Clock } from 'lucide-react';
@@ -5,13 +6,15 @@ import { Link } from 'react-router-dom';
 import { type Post, formatPostDate } from '../lib/posts';
 import PageHero from '../components/layout/PageHero';
 import { apiRequest } from '../lib/api';
+import { useSiteContent } from '../context/SiteContentContext';
 import { useLanguage } from '../context/LanguageContext';
 
 export default function Insights() {
+  const initialContent = useSiteContent();
   const { t } = useLanguage();
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const [remoteArticles, setRemoteArticles] = useState<Post[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [remoteArticles, setRemoteArticles] = useState<Post[]>(initialContent.posts || []);
+  const [loading, setLoading] = useState(!initialContent.posts);
   const [loadError, setLoadError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [subscribeEmail, setSubscribeEmail] = useState('');
@@ -116,6 +119,7 @@ export default function Insights() {
             </div>
           </div>
 
+          <RuntimeSlot name="posts">
           {loading && <p role="status">{t('insightsLoadingPosts')}</p>}
           {!loading && loadError && <div role="alert"><p>{t('insightsErrorTitle')}</p><button className="luxury-btn-outline mt-4" onClick={() => { setLoading(true); setLoadError(false); setSelectedCategory('All'); setAttempt(value => value + 1); }}>{t('insightsRetry')}</button></div>}
           {!loading && !loadError && filteredArticles.length === 0 && <p role="status">{t('insightsNoArticles')}</p>}
@@ -174,6 +178,7 @@ export default function Insights() {
               </motion.article>
             ))}
           </div>
+          </RuntimeSlot>
         </div>
       </section>
 

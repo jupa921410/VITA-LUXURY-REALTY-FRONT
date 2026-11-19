@@ -26,3 +26,6 @@ dist-ssr
 .env
 .env.*
 !.env.example
+
+# Generated hosting package
+/VITA-LUXURY-REALTY-PHP-upload.zip

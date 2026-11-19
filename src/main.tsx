@@ -5,6 +5,8 @@ import App from './App';
 import './index.css';
 import Lenis from 'lenis';
 import { LanguageProvider } from './context/LanguageContext';
+import { readSiteContent, SiteContentProvider } from './context/SiteContentContext';
+import { localeForPath } from './lib/locales';
 
 const lenis = new Lenis({
   duration: 1.2,
@@ -29,8 +31,10 @@ if (!rootElement) {
 
 ReactDOM.createRoot(rootElement).render(
   <StrictMode>
-    <LanguageProvider>
-      <BrowserRouter><App /></BrowserRouter>
+    <LanguageProvider initialLanguage={localeForPath(window.location.pathname)}>
+      <SiteContentProvider content={readSiteContent()}>
+        <BrowserRouter basename={localeForPath(window.location.pathname) === 'es' ? '/es' : undefined}><App /></BrowserRouter>
+      </SiteContentProvider>
     </LanguageProvider>
   </StrictMode>
 );

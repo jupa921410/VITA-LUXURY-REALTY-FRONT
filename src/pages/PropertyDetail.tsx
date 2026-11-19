@@ -1,9 +1,13 @@
+import { translateStatic } from '../lib/spanish';
 import { notFoundSeo } from '../lib/seo';
+import { useSiteContent } from '../context/SiteContentContext';
+import { useLanguage } from '../context/LanguageContext';
+import { propertyFromApi, type ApiProperty } from '../lib/content';
+import { propertySeo } from '../lib/seo';
 import { applySeo } from '../lib/apply-seo';
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { allProperties, slugify } from '../data/properties';
 import {
   PhoneCall,
   Phone,
@@ -24,7 +28,7 @@ import {
   Clock,
   Scan,
 } from 'lucide-react';
-import { apiRequest } from '../lib/api';
+import { apiRequest, isMissingContentError } from '../lib/api';
 import { resolvePropertyImageUrl, handleImageError } from '../lib/media';
 import Photo360Viewer from '../components/Photo360Viewer';
 import ImageLightbox from '../components/ImageLightbox';
@@ -75,14 +79,18 @@ export default function PropertyDetailRoute() {
 }
 
 function PropertyDetail() {
+  const { language } = useLanguage();
+  const initialContent = useSiteContent();
   const { slug } = useParams<{ slug: string }>();
+  const initialProperty = initialContent.properties?.find(property => property.slug === slug);
   const [selectedMediaIndex, setSelectedMediaIndex] = useState(0);
   const [imageFit, setImageFit] = useState<'contain' | 'cover'>('contain');
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [remoteProperty, setRemoteProperty] = useState<typeof allProperties[number] | null>(null);
-  const [remoteMedia, setRemoteMedia] = useState<PropertyMediaItem[] | null>(null);
+  const [loading, setLoading] = useState(!initialProperty);
+  const [notFound, setNotFound] = useState(false);
+  const [remoteProperty, setRemoteProperty] = useState<ApiProperty | null>(initialProperty || null);
+  const [remoteMedia, setRemoteMedia] = useState<PropertyMediaItem[] | null>(initialProperty?.gallery?.filter(media => media.src || media.embedCode) || null);
 
   // Sidebar contact form state
   const [inquiryName, setInquiryName] = useState('');
@@ -94,8 +102,8 @@ function PropertyDetail() {
   const [inquiryError, setInquiryError] = useState('');
 
   const property = React.useMemo(() => {
-    return remoteProperty || allProperties.find((p) => slugify(p.name) === slug);
-  }, [remoteProperty, slug]);
+    return remoteProperty ? propertyFromApi(remoteProperty, language) : null;
+  }, [remoteProperty, language]);
 
   const activeInquiryMessage =
     inquiryMessage ??
@@ -104,10 +112,7 @@ function PropertyDetail() {
   useEffect(() => {
     if (!slug) return;
     let active = true;
-    apiRequest<{
-      id: number; title: string; slug: string; price: string; location: string; type: string; beds: number; baths: number;
-      sqft: number; image: string | null; gallery: PropertyMediaItem[]; descriptionEn: string | null; featuresEn: string[];
-    }>(`/properties/${encodeURIComponent(slug)}`).then((remote) => {
+    apiRequest<ApiProperty>(`/properties/${encodeURIComponent(slug)}`).then((remote) => {
       if (!active) return;
       const normalizedGallery = (remote.gallery || []).map((media) => ({
         ...media,
@@ -120,24 +125,12 @@ function PropertyDetail() {
         : remote.image
           ? [{ type: 'image', src: resolvePropertyImageUrl(remote.image), alt: remote.title }]
           : null);
-      setRemoteProperty({
-        id: String(remote.id),
-        name: remote.title,
-        city: remote.location.split(',')[0]?.trim() || remote.location,
-        neighborhood: remote.location.split(',').slice(1).join(',').trim() || 'Tampa Bay',
-        priceNum: Number(remote.price),
-        price: `$${Number(remote.price).toLocaleString('en-US')}`,
-        type: remote.type,
-        beds: remote.beds,
-        baths: remote.baths,
-        sqft: Number(remote.sqft).toLocaleString('en-US'),
-        img: resolvePropertyImageUrl(remote.image || normalizedGallery.find((media) => media.src && media.type === 'image')?.src),
-        gallery: normalizedGallery.filter((media) => media.src && !isIframe360(media)).map((media) => media.src as string),
-        description: remote.descriptionEn || 'Private residence represented by VITA Luxury Realty.',
-        amenities: remote.featuresEn || [],
-        tag: remote.type.toUpperCase(),
-      });
-    }).catch(() => { if (active) setRemoteProperty(null); })
+      setRemoteProperty(remote);
+    }).catch(error => {
+      if (!active) return;
+      setRemoteProperty(null);
+      setNotFound(isMissingContentError(error));
+    })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [slug]);
@@ -145,12 +138,12 @@ function PropertyDetail() {
 
   useEffect(() => {
     const path = '/properties/' + slug;
-    applySeo(path, property ? {
-      title: property.name + ' in ' + property.city + ' | VITA Luxury Realty',
-      description: (property.description || ('Explore ' + property.name + ' in ' + property.city + '. Request a private showing with VITA Luxury Realty.')).slice(0, 160),
-      image: property.img || undefined,
-    } : loading ? { title: 'Property Details | VITA Luxury Realty', description: 'Explore this residence with VITA Luxury Realty.' } : notFoundSeo);
-  }, [property, slug, loading]);
+    applySeo(path, remoteProperty ? propertySeo(remoteProperty, language) : loading ? {
+      title: 'Property Details | VITA Luxury Realty', description: 'Explore this residence with VITA Luxury Realty.',
+    } : notFound ? notFoundSeo : {
+      title: 'Property Unavailable | VITA Luxury Realty', description: 'This residence is temporarily unavailable. Please try again shortly.',
+    });
+  }, [remoteProperty, language, slug, loading, notFound]);
 
   const handleShare = () => {
     navigator.clipboard.writeText(window.location.href);
@@ -188,14 +181,16 @@ function PropertyDetail() {
   if (!property) {
     return (
       <main className="bg-[#0C1730] text-white min-h-[70vh] flex flex-col items-center justify-center p-6 text-center pt-36">
-        <span className="eyebrow mb-2">PORTFOLIO NOTICE</span>
-        <h1 className="display text-3xl sm:text-4xl text-white mb-4">{loading ? 'Loading residence?' : 'Residence Not Located'}</h1>
+        <span className="eyebrow mb-2">{translateStatic("PORTFOLIO NOTICE", language)}</span>
+        <h1 className="display text-3xl sm:text-4xl text-white mb-4">{translateStatic(loading ? 'Loading residence...' : notFound ? 'Residence Not Located' : 'Residence Temporarily Unavailable', language)}</h1>
         <p className="text-white/60 max-w-md mb-8 text-sm font-light">
-          This property address may be confidential, recently acquired off-market, or the URL slug may have changed.
+          {loading ? 'Please wait while we load this residence.' : notFound
+            ? 'This property address may be confidential, recently acquired off-market, or the URL slug may have changed.'
+            : 'We could not reach the property collection. Please try again shortly.'}
         </p>
         <Link to="/properties" className="luxury-btn-primary">
           <ArrowLeft size={16} />
-          <span>RETURN TO THE COLLECTION</span>
+          <span>{translateStatic("RETURN TO THE COLLECTION", language)}</span>
         </Link>
       </main>
     );
@@ -230,7 +225,7 @@ function PropertyDetail() {
             className="inline-flex items-center gap-2 text-xs font-accent font-semibold tracking-[0.2em] text-[#B8892F] hover:text-white uppercase transition-colors"
           >
             <ArrowLeft size={14} />
-            <span>BACK TO COLLECTION</span>
+            <span>{translateStatic("BACK TO COLLECTION", language)}</span>
           </Link>
 
           <div className="flex items-center gap-3">
@@ -255,14 +250,11 @@ function PropertyDetail() {
             </h1>
             <p className="text-sm text-white/60 tracking-wider flex items-center gap-2 mt-2">
               <MapPin size={15} className="text-[#B8892F]" />
-              {property.neighborhood}, {property.city}, Florida
-            </p>
+              {property.neighborhood}{translateStatic(", ", language)}{property.city}{translateStatic(", Florida", language)}</p>
           </div>
 
           <div className="lg:text-right">
-            <span className="text-[10px] text-white/50 tracking-[0.24em] uppercase block">
-              ACQUISITION VALUATION
-            </span>
+            <span className="text-[10px] text-white/50 tracking-[0.24em] uppercase block">{translateStatic("ACQUISITION VALUATION", language)}</span>
             <strong className="display text-3xl sm:text-5xl text-[#f0dda6] font-normal">
               {property.price}
             </strong>
@@ -344,13 +336,11 @@ function PropertyDetail() {
                 {/* Bottom Left Badge */}
                 <div className="absolute bottom-4 left-4 z-20 pointer-events-none gold-badge flex items-center gap-1.5 shadow-md bg-[#0C1730]/85 backdrop-blur-sm border border-[#B8892F]/60">
                   <Sparkles size={13} className="text-[#B8892F]" />
-                  <span>RESIDENCIA PRIVADA · ALTA RESOLUCIÓN</span>
+                  <span>{translateStatic("RESIDENCIA PRIVADA · ALTA RESOLUCIÓN", language)}</span>
                 </div>
               </div>
             ) : (
-              <div className="w-full h-full flex items-center justify-center text-xs text-white/60">
-                MEDIA UNAVAILABLE
-              </div>
+              <div className="w-full h-full flex items-center justify-center text-xs text-white/60">{translateStatic("MEDIA UNAVAILABLE", language)}</div>
             )}
           </motion.div>
 
@@ -379,21 +369,15 @@ function PropertyDetail() {
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <span className="w-full h-full flex items-center justify-center text-[9px] text-white/70">
-                        360 TOUR
-                      </span>
+                      <span className="w-full h-full flex items-center justify-center text-[9px] text-white/70">{translateStatic("360 TOUR", language)}</span>
                     )}
 
                     {is360 && (
                       <span className="absolute bottom-1 left-1 right-1 text-[8px] font-bold tracking-wider text-[#0C1730] bg-[#f0dda6] flex items-center justify-center gap-1 py-0.5 rounded-xs shadow">
-                        <Sparkles size={10} className="text-[#0C1730]" />
-                        360° FOTO
-                      </span>
+                        <Sparkles size={10} className="text-[#0C1730]" />{translateStatic("360° FOTO", language)}</span>
                     )}
                     {isIframe && (
-                      <span className="absolute bottom-1 left-1 right-1 text-[8px] font-bold tracking-wider text-white bg-[#0C1730]/90 border border-[#B8892F]/60 flex items-center justify-center py-0.5 rounded-xs">
-                        360° TOUR
-                      </span>
+                      <span className="absolute bottom-1 left-1 right-1 text-[8px] font-bold tracking-wider text-white bg-[#0C1730]/90 border border-[#B8892F]/60 flex items-center justify-center py-0.5 rounded-xs">{translateStatic("360° TOUR", language)}</span>
                     )}
                     {isVid && (
                       <Video size={14} className="absolute bottom-2 right-2 text-white drop-shadow" />
@@ -418,22 +402,22 @@ function PropertyDetail() {
           <div className="flex flex-col items-center gap-1.5">
             <Bed size={22} className="text-[#B8892F]" />
             <strong className="display text-2xl text-white font-normal">{property.beds}</strong>
-            <span className="text-[10px] text-white/50 tracking-widest uppercase">Bedrooms</span>
+            <span className="text-[10px] text-white/50 tracking-widest uppercase">{translateStatic("Bedrooms", language)}</span>
           </div>
           <div className="flex flex-col items-center gap-1.5 border-l border-white/10">
             <Bath size={22} className="text-[#B8892F]" />
             <strong className="display text-2xl text-white font-normal">{property.baths}</strong>
-            <span className="text-[10px] text-white/50 tracking-widest uppercase">Bathrooms</span>
+            <span className="text-[10px] text-white/50 tracking-widest uppercase">{translateStatic("Bathrooms", language)}</span>
           </div>
           <div className="flex flex-col items-center gap-1.5 border-l border-white/10">
             <Maximize2 size={22} className="text-[#B8892F]" />
             <strong className="display text-2xl text-white font-normal">{property.sqft}</strong>
-            <span className="text-[10px] text-white/50 tracking-widest uppercase">Interior SQ FT</span>
+            <span className="text-[10px] text-white/50 tracking-widest uppercase">{translateStatic("Interior SQ FT", language)}</span>
           </div>
           <div className="flex flex-col items-center gap-1.5 border-l border-white/10">
             <ShieldCheck size={22} className="text-[#B8892F]" />
-            <strong className="display text-2xl text-white font-normal">Fee Simple</strong>
-            <span className="text-[10px] text-white/50 tracking-widest uppercase">Deeded Ownership</span>
+            <strong className="display text-2xl text-white font-normal">{translateStatic("Fee Simple", language)}</strong>
+            <span className="text-[10px] text-white/50 tracking-widest uppercase">{translateStatic("Deeded Ownership", language)}</span>
           </div>
         </div>
 
@@ -444,9 +428,7 @@ function PropertyDetail() {
             {/* Architectural Overview */}
             <div className="gold-glass-card p-8 rounded-sm space-y-4">
               <span className="text-[10px] font-accent font-semibold tracking-[0.24em] text-[#B8892F] uppercase flex items-center gap-2">
-                <Compass size={14} />
-                ARCHITECTURAL STATEMENT
-              </span>
+                <Compass size={14} />{translateStatic("ARCHITECTURAL STATEMENT", language)}</span>
               <p className="text-base text-white/85 font-light leading-relaxed">
                 {property.description}
               </p>
@@ -455,8 +437,8 @@ function PropertyDetail() {
             {/* Curated Amenities */}
             <div className="gold-glass-card p-8 rounded-sm space-y-6">
               <div className="border-b border-[#B8892F]/20 pb-4">
-                <span className="eyebrow">ESTATE SPECIFICATIONS</span>
-                <h3 className="display text-2xl text-white font-normal mt-1">Curated Amenities</h3>
+                <span className="eyebrow">{translateStatic("ESTATE SPECIFICATIONS", language)}</span>
+                <h3 className="display text-2xl text-white font-normal mt-1">{translateStatic("Curated Amenities", language)}</h3>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -465,9 +447,7 @@ function PropertyDetail() {
                     key={idx}
                     className="p-3.5 rounded-sm bg-[#0F2244]/80 border border-[#B8892F]/20 flex items-center gap-3 text-sm text-white/90"
                   >
-                    <div className="w-5 h-5 rounded-full bg-[#B8892F]/20 flex items-center justify-center text-[#B8892F] shrink-0 text-xs font-bold">
-                      ✓
-                    </div>
+                    <div className="w-5 h-5 rounded-full bg-[#B8892F]/20 flex items-center justify-center text-[#B8892F] shrink-0 text-xs font-bold">{translateStatic("✓", language)}</div>
                     <span>{amenity}</span>
                   </div>
                 ))}
@@ -476,13 +456,8 @@ function PropertyDetail() {
 
             {/* Geographical Context & Confidentiality Notice */}
             <div className="p-6 border border-white/10 rounded-sm bg-[#0D2040]/50 text-xs text-white/60 space-y-2">
-              <p className="font-semibold text-white/80 uppercase tracking-wider">
-                CONFIDENTIALITY &amp; ACCESS PROTOCOL
-              </p>
-              <p className="leading-relaxed">
-                Full architectural blueprints, elevation plans, property disclosures, and private security parameters
-                for {property.name} are accessible exclusively to verified principals or their legal representatives.
-              </p>
+              <p className="font-semibold text-white/80 uppercase tracking-wider">{translateStatic("CONFIDENTIALITY & ACCESS PROTOCOL", language)}</p>
+              <p className="leading-relaxed">{translateStatic("Full architectural blueprints, elevation plans, property disclosures, and private security parameters for ", language)}{property.name}{translateStatic(" are accessible exclusively to verified principals or their legal representatives.", language)}</p>
             </div>
           </div>
 
@@ -495,11 +470,9 @@ function PropertyDetail() {
                   <Sparkles size={22} className="text-[#B8892F]" />
                 </div>
                 <div>
-                  <span className="eyebrow block text-[9px]">TAMPA BAY HEADQUARTERS</span>
-                  <h4 className="display text-xl text-white font-normal">VITA Luxury Realty</h4>
-                  <p className="text-[11px] text-[#B8892F] tracking-wider uppercase font-semibold">
-                    Direct Client Advisory Desk
-                  </p>
+                  <span className="eyebrow block text-[9px]">{translateStatic("TAMPA BAY HEADQUARTERS", language)}</span>
+                  <h4 className="display text-xl text-white font-normal">{translateStatic("VITA Luxury Realty", language)}</h4>
+                  <p className="text-[11px] text-[#B8892F] tracking-wider uppercase font-semibold">{translateStatic("Direct Client Advisory Desk", language)}</p>
                 </div>
               </div>
 
@@ -507,17 +480,15 @@ function PropertyDetail() {
               <div className="space-y-2.5 text-xs text-white/80 p-3.5 bg-[#09152b]/80 border border-white/10 rounded-sm">
                 <p className="flex items-start gap-2.5 leading-relaxed">
                   <MapPin size={15} className="text-[#B8892F] shrink-0 mt-0.5" />
-                  <span>8900 N ARMENIA AVE, STE 206<br />Tampa, FL 33604</span>
+                  <span>{translateStatic("8900 N ARMENIA AVE, STE 206", language)}<br />{translateStatic("Tampa, FL 33604", language)}</span>
                 </p>
                 <p className="flex items-center gap-2.5">
                   <Phone size={14} className="text-[#B8892F] shrink-0" />
-                  <a href="tel:+18134129468" className="hover:text-[#B8892F] transition-colors font-mono">
-                    (813) 412-9468
-                  </a>
+                  <a href="tel:+18134129468" className="hover:text-[#B8892F] transition-colors font-mono">{translateStatic("(813) 412-9468", language)}</a>
                 </p>
                 <p className="flex items-center gap-2.5 text-[11px] text-white/60">
                   <Clock size={14} className="text-[#B8892F] shrink-0" />
-                  <span>Mon – Sat: 9:00 AM – 7:00 PM EST</span>
+                  <span>{translateStatic("Mon – Sat: 9:00 AM – 7:00 PM EST", language)}</span>
                 </p>
               </div>
 
@@ -525,25 +496,18 @@ function PropertyDetail() {
               {inquirySubmitted ? (
                 <div className="p-6 text-center bg-[#132C52]/90 border border-[#B8892F] rounded-sm space-y-3">
                   <CheckCircle2 size={32} className="text-[#B8892F] mx-auto" />
-                  <h5 className="display text-xl text-white font-normal">Solicitud Recibida</h5>
-                  <p className="text-xs text-white/75 leading-relaxed">
-                    Un asesor de VITA Luxury Realty se comunicará confidencialmente en menos de 2 horas para coordinar la visita a <strong>{property.name}</strong>.
-                  </p>
+                  <h5 className="display text-xl text-white font-normal">{translateStatic("Solicitud Recibida", language)}</h5>
+                  <p className="text-xs text-white/75 leading-relaxed">{translateStatic("Un asesor de VITA Luxury Realty se comunicará confidencialmente en menos de 2 horas para coordinar la visita a ", language)}<strong>{property.name}</strong>{translateStatic(".", language)}</p>
                   <button
                     onClick={() => setInquirySubmitted(false)}
                     className="luxury-btn-outline !py-1.5 !px-3 !text-[10px] mx-auto block mt-2"
-                  >
-                    ENVIAR OTRA CONSULTA
-                  </button>
+                  >{translateStatic("ENVIAR OTRA CONSULTA", language)}</button>
                 </div>
               ) : (
                 <form onSubmit={handleSidebarSubmit} className="space-y-3">
                   <div className="pb-1">
-                    <span className="text-[10px] font-accent font-semibold tracking-[0.2em] text-[#B8892F] uppercase block">
-                      SOLICITAR VISITA PRIVADA
-                    </span>
-                    <p className="text-[11px] text-white/60 font-light">
-                      Consulta confidencial directa para {property.name}
+                    <span className="text-[10px] font-accent font-semibold tracking-[0.2em] text-[#B8892F] uppercase block">{translateStatic("SOLICITAR VISITA PRIVADA", language)}</span>
+                    <p className="text-[11px] text-white/60 font-light">{translateStatic("Consulta confidencial directa para ", language)}{property.name}
                     </p>
                   </div>
 
@@ -607,7 +571,7 @@ function PropertyDetail() {
                     className="luxury-btn-outline w-full text-center flex items-center justify-center gap-2 !py-2.5 !text-xs"
                   >
                     <PhoneCall size={13} />
-                    <span>LLAMADA DIRECTA: (813) 412-9468</span>
+                    <span>{translateStatic("LLAMADA DIRECTA: (813) 412-9468", language)}</span>
                   </a>
                 </form>
               )}
@@ -615,7 +579,7 @@ function PropertyDetail() {
               {/* Trust & Confidentiality Protocol */}
               <div className="pt-4 border-t border-white/10 flex items-center gap-3 text-[11px] text-white/60">
                 <Award size={18} className="text-[#B8892F] shrink-0" />
-                <span>NDA &amp; POF Required Prior to On-Site Inspection</span>
+                <span>{translateStatic("NDA & POF Required Prior to On-Site Inspection", language)}</span>
               </div>
             </div>
           </div>

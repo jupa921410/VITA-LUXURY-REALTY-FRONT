@@ -1,9 +1,12 @@
+import RuntimeSlot from '../components/RuntimeSlot';
 import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Mail, MessageSquare, Phone, ShieldCheck, Globe, X, LoaderCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import PageHero from '../components/layout/PageHero';
 import { apiRequest } from '../lib/api';
+import { useSiteContent } from '../context/SiteContentContext';
+import type { ApiAgent } from '../lib/content';
 import { useLanguage } from '../context/LanguageContext';
 
 interface Advisor {
@@ -86,19 +89,8 @@ function AdvisorModal({ advisor, spanish, onClose }: { advisor: Advisor; spanish
   );
 }
 
-export default function Agents() {
-  const { t, language } = useLanguage();
-  const [selectedSpecialty, setSelectedSpecialty] = useState('All');
-  const [selectedAdvisor, setSelectedAdvisor] = useState<Advisor | null>(null);
-  const [remoteAdvisors, setRemoteAdvisors] = useState<Advisor[]>([]);
-  const [loadStatus, setLoadStatus] = useState<'loading' | 'success' | 'error'>('loading');
-
-  useEffect(() => {
-    const controller = new AbortController();
-    apiRequest<{ data: Array<{ id: number; name: string; title: string | null; bio: string | null; contact?: { email: string | null; phone: string | null; whatsapp: string | null } | null; photo_url: string | null }> }>('/real-estate-agents', { signal: controller.signal })
-      .then(({ data }) => {
-        if (controller.signal.aborted) return;
-        setRemoteAdvisors(data.map((agent) => ({
+function advisorFromApi(agent: ApiAgent): Advisor {
+  return {
         id: String(agent.id),
         name: agent.name,
         role: agent.title || 'Real Estate Advisor',
@@ -109,7 +101,23 @@ export default function Agents() {
         phone: agent.contact?.phone || agent.contact?.whatsapp || '',
         email: agent.contact?.email || '',
         bio: agent.bio || 'Private real estate representation across Tampa Bay.',
-      })));
+      };
+}
+
+export default function Agents() {
+  const initialContent = useSiteContent();
+  const { t, language } = useLanguage();
+  const [selectedSpecialty, setSelectedSpecialty] = useState('All');
+  const [selectedAdvisor, setSelectedAdvisor] = useState<Advisor | null>(null);
+  const [remoteAdvisors, setRemoteAdvisors] = useState<Advisor[]>(() => (initialContent.agents || []).map(advisorFromApi));
+  const [loadStatus, setLoadStatus] = useState<'loading' | 'success' | 'error'>(initialContent.agents ? 'success' : 'loading');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest<{ data: Array<{ id: number; name: string; title: string | null; bio: string | null; contact?: { email: string | null; phone: string | null; whatsapp: string | null } | null; photo_url: string | null }> }>('/real-estate-agents', { signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        setRemoteAdvisors(data.map(advisorFromApi));
         setLoadStatus('success');
       })
       .catch(() => {
@@ -187,6 +195,7 @@ export default function Agents() {
             </div>
           </div>
 
+          <RuntimeSlot name="agents">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
             {loadStatus === 'loading' && (
               <div role="status" className="col-span-full flex min-h-64 items-center justify-center gap-3 text-white/70">
@@ -215,9 +224,8 @@ export default function Agents() {
               <motion.article
                 key={adv.id}
                 initial={{ opacity: 0, y: 30 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: idx * 0.1, duration: 0.7 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: Math.min(idx * 0.1, 0.3), duration: 0.7 }}
                 className="relative group gold-glass-card rounded-sm overflow-hidden flex flex-col justify-between"
               >
                 <button
@@ -236,9 +244,7 @@ export default function Agents() {
                     className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-105 filter contrast-[1.05]"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#0C1730] via-transparent to-transparent opacity-80" />
-                  <span className="absolute top-4 left-4 gold-badge text-[8px]">
-                    {adv.volume}
-                  </span>
+
                 </div>
 
                 {/* Info */}
@@ -271,6 +277,7 @@ export default function Agents() {
               </motion.article>
             ))}
           </div>
+          </RuntimeSlot>
         </div>
       </section>
 

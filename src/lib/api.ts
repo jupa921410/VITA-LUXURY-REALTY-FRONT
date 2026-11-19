@@ -1,6 +1,21 @@
 // Load once per page visit; refreshing picks up changes without rebuilding.
 let configPromise: Promise<string> | undefined;
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+// A failed request is not evidence that published content has been removed.
+export function isMissingContentError(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 404 || error.status === 410);
+}
+
 async function getApiBaseUrl(): Promise<string> {
   const developmentUrl = import.meta.env.DEV ? import.meta.env.VITE_API_URL : undefined;
   if (developmentUrl?.trim()) return developmentUrl.trim().replace(/\/+$/, '');
@@ -36,8 +51,8 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const validationErrors = payload.errors ? Object.values(payload.errors).flat().join(' ') : '';
-    throw new Error(validationErrors || payload.message || 'No se pudo completar la solicitud.');
+    const validationErrors = payload?.errors ? Object.values(payload.errors).flat().join(' ') : '';
+    throw new ApiError(validationErrors || payload?.message || 'No se pudo completar la solicitud.', response.status);
   }
 
   return payload as T;
