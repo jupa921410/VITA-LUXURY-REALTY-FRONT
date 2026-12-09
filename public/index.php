@@ -29,13 +29,19 @@ function vita_api(string $endpoint) {
     $base = rtrim(getenv('VITA_API_URL') ?: $runtime['apiUrl'], '/');
     if (!filter_var($base, FILTER_VALIDATE_URL) || !in_array(parse_url($base, PHP_URL_SCHEME), ['https', 'http'], true)) throw new VitaApiException(503);
     $url = $base . $endpoint;
-    // Cache is opt-in. A zero default reflects API changes immediately.
-    $ttl = max(0, min(300, (int) (getenv('VITA_CACHE_TTL') ?: 0)));
+    // Short default cache (60 s) so every page view does not become another request to
+    // the API host, whose bot protection (Imunify360) blocks bursts. VITA_CACHE_TTL=0 disables it.
+    $ttlSetting = getenv('VITA_CACHE_TTL');
+    $ttl = max(0, min(300, ($ttlSetting === false || $ttlSetting === '') ? 60 : (int) $ttlSetting));
     $cache = sys_get_temp_dir() . '/vita-public-' . hash('sha256', $url) . '.json';
-    if ($ttl > 0 && is_file($cache) && filemtime($cache) > time() - $ttl) {
+    $cached = null;
+    if ($ttl > 0 && is_file($cache)) {
         $cached = json_decode((string) @file_get_contents($cache), true);
-        if (is_array($cached)) return $cached;
+        if (!is_array($cached)) $cached = null;
+        elseif (filemtime($cache) > time() - $ttl) return $cached;
     }
+    // With caching on, a copy up to one day old is served while the API is blocked or down.
+    $stale = fn() => ($cached !== null && filemtime($cache) > time() - 86400) ? $cached : null;
     if (function_exists('curl_init')) {
         $handle = curl_init($url);
         curl_setopt_array($handle, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_TIMEOUT => 20,
@@ -47,9 +53,11 @@ function vita_api(string $endpoint) {
         $body = @file_get_contents($url, false, $context); $status = 0;
         foreach ($http_response_header ?? [] as $header) if (preg_match('~^HTTP/\S+ (\d+)~', $header, $match)) $status = (int) $match[1];
     }
-    if ($status !== 200 || $body === false) throw new VitaApiException(in_array($status, [404, 410], true) ? $status : 503);
-    try { $value = json_decode($body, true, 512, JSON_THROW_ON_ERROR); } catch (Throwable $error) { throw new VitaApiException(503); }
-    if (!is_array($value)) throw new VitaApiException(503);
+    if (in_array($status, [404, 410], true)) throw new VitaApiException($status);
+    if ($status !== 200 || $body === false) { if (($copy = $stale()) !== null) return $copy; throw new VitaApiException(503); }
+    // A firewall challenge page is HTML, not JSON.
+    try { $value = json_decode($body, true, 512, JSON_THROW_ON_ERROR); } catch (Throwable $error) { if (($copy = $stale()) !== null) return $copy; throw new VitaApiException(503); }
+    if (!is_array($value)) { if (($copy = $stale()) !== null) return $copy; throw new VitaApiException(503); }
     if ($ttl > 0) @file_put_contents($cache, vita_json($value), LOCK_EX);
     return $value;
 }
@@ -132,8 +140,8 @@ function vita_property_cards(array $properties, string $language, bool $featured
     foreach ($properties as $property) {
         $title = $es ? (($property['titleEs'] ?? null) ?: $property['title']) : $property['title'];
         $url = vita_local('/properties/' . rawurlencode($property['slug']), $language);
-        $image = vita_image($property['image'] ?? null);
-        $cards .= '<article class="gold-glass-card overflow-hidden rounded-sm flex flex-col"><a href="' . vita_escape($url) . '"><img src="' . vita_escape($image) . '" alt="' . vita_escape($title) . '" loading="lazy" width="900" height="600" class="w-full aspect-[3/2] object-cover"><div class="p-6 space-y-3"><p class="text-xs text-[#f0dda6]">' . vita_escape($property['location']) . '</p><h3 class="display text-2xl text-white">' . vita_escape($title) . '</h3><p class="display text-xl">$' . number_format((float) $property['price']) . '</p><p class="text-sm text-white/70">' . vita_escape($property['beds']) . ($es ? ' habitaciones / ' : ' beds / ') . vita_escape($property['baths']) . ($es ? ' baños / ' : ' baths / ') . number_format((float) $property['sqft']) . ($es ? ' pies²' : ' sq ft') . '</p><span class="text-[#f0dda6]">' . ($es ? 'Ver propiedad' : 'View property details') . ' →</span></div></a></article>';
+        $image = vita_image(($property['imageThumb'] ?? null) ?: ($property['image'] ?? null));
+        $cards .= '<article class="gold-glass-card overflow-hidden rounded-sm flex flex-col"><a href="' . vita_escape($url) . '"><img src="' . vita_escape($image) . '" alt="' . vita_escape($title) . '" loading="lazy" decoding="async" width="900" height="600" class="w-full aspect-[3/2] object-cover"><div class="p-6 space-y-3"><p class="text-xs text-[#f0dda6]">' . vita_escape($property['location']) . '</p><h3 class="display text-2xl text-white">' . vita_escape($title) . '</h3><p class="display text-xl">$' . number_format((float) $property['price']) . '</p><p class="text-sm text-white/70">' . vita_escape($property['beds']) . ($es ? ' habitaciones / ' : ' beds / ') . vita_escape($property['baths']) . ($es ? ' baños / ' : ' baths / ') . number_format((float) $property['sqft']) . ($es ? ' pies²' : ' sq ft') . '</p><span class="text-[#f0dda6]">' . ($es ? 'Ver propiedad' : 'View property details') . ' →</span></div></a></article>';
     }
     if (!$cards) $cards = '<p role="status" class="col-span-full text-white/75">' . ($es ? 'No hay propiedades disponibles para esta selección.' : 'No properties are currently available for this selection.') . '</p>';
     return $featured && !$es ? $cards : '<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">' . $cards . '</div>';
@@ -151,7 +159,7 @@ function vita_post_cards(array $posts, string $language): string {
 function vita_agent_cards(array $agents, string $language): string {
     $es = $language === 'es'; $html = '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">';
     foreach ($agents as $agent) {
-        $html .= '<article class="gold-glass-card overflow-hidden"><img src="' . vita_escape(vita_image($agent['photo_url'] ?? null)) . '" alt="' . vita_escape($agent['name']) . '" loading="lazy" class="aspect-[3/4] w-full object-cover"><div class="p-6 space-y-3"><h3 class="display text-2xl">' . vita_escape($agent['name']) . '</h3><p>' . vita_escape($es ? 'Equipo inmobiliario de VITA' : ($agent['title'] ?? 'Real Estate Advisor')) . '</p>';
+        $html .= '<article class="gold-glass-card overflow-hidden"><img src="' . vita_escape(vita_image(($agent['photo_thumb_url'] ?? null) ?: ($agent['photo_url'] ?? null))) . '" alt="' . vita_escape($agent['name']) . '" loading="lazy" decoding="async" width="480" height="640" class="aspect-[3/4] w-full object-cover"><div class="p-6 space-y-3"><h3 class="display text-2xl">' . vita_escape($agent['name']) . '</h3><p>' . vita_escape($es ? 'Equipo inmobiliario de VITA' : ($agent['title'] ?? 'Real Estate Advisor')) . '</p>';
         if (!$es && !empty($agent['bio'])) $html .= '<p class="text-sm text-white/70">' . vita_escape($agent['bio']) . '</p>';
         $phone = $agent['contact']['phone'] ?? $agent['contact']['whatsapp'] ?? '';
         if ($phone) $html .= '<a class="luxury-btn-outline" href="tel:' . vita_escape(preg_replace('/[^+0-9]/', '', $phone)) . '">' . ($es ? 'LLAMAR' : 'CALL') . '</a>';
@@ -165,7 +173,7 @@ function vita_detail_main(array $entity, string $kind, string $language): string
     $collection = $kind === 'property' ? '/properties' : '/insights';
     $html = '<main class="bg-[#0C1730] text-white min-h-screen pt-40 pb-24 px-6"><article class="section-container max-w-5xl mx-auto space-y-8"><a class="text-[#f0dda6]" href="' . vita_escape(vita_local($collection, $language)) . '">← ' . ($es ? 'Volver' : 'Back') . '</a><h1 class="display text-3xl sm:text-5xl">' . vita_escape($title) . '</h1>';
     if ($kind === 'property') {
-        $html .= '<p>' . vita_escape($entity['location']) . '</p><p class="display text-3xl">$' . number_format((float) $entity['price']) . '</p><img class="w-full max-h-[40rem] object-contain" src="' . vita_escape(vita_image($entity['image'] ?? null)) . '" alt="' . vita_escape($title) . '"><p>' . vita_escape($entity['beds']) . ($es ? ' habitaciones / ' : ' bedrooms / ') . vita_escape($entity['baths']) . ($es ? ' baños / ' : ' bathrooms / ') . number_format((float) $entity['sqft']) . ($es ? ' pies²' : ' sq ft') . '</p><h2 class="display text-3xl">' . ($es ? 'Descripción de la propiedad' : 'Property description') . '</h2><p class="whitespace-pre-wrap leading-relaxed text-white/80">' . vita_escape($es ? (($entity['descriptionEs'] ?? null) ?: ($entity['descriptionEn'] ?? '')) : $entity['descriptionEn']) . '</p><ul class="grid sm:grid-cols-2 gap-3">';
+        $html .= '<p>' . vita_escape($entity['location']) . '</p><p class="display text-3xl">$' . number_format((float) $entity['price']) . '</p><img class="w-full max-h-[40rem] object-contain" fetchpriority="high" decoding="async" src="' . vita_escape(vita_image($entity['image'] ?? null)) . '" alt="' . vita_escape($title) . '"><p>' . vita_escape($entity['beds']) . ($es ? ' habitaciones / ' : ' bedrooms / ') . vita_escape($entity['baths']) . ($es ? ' baños / ' : ' bathrooms / ') . number_format((float) $entity['sqft']) . ($es ? ' pies²' : ' sq ft') . '</p><h2 class="display text-3xl">' . ($es ? 'Descripción de la propiedad' : 'Property description') . '</h2><p class="whitespace-pre-wrap leading-relaxed text-white/80">' . vita_escape($es ? (($entity['descriptionEs'] ?? null) ?: ($entity['descriptionEn'] ?? '')) : $entity['descriptionEn']) . '</p><ul class="grid sm:grid-cols-2 gap-3">';
         foreach (($es ? (($entity['featuresEs'] ?? []) ?: ($entity['featuresEn'] ?? [])) : $entity['featuresEn']) ?? [] as $feature) $html .= '<li>✓ ' . vita_escape($feature) . '</li>';
         $html .= '</ul><a class="luxury-btn-primary" href="' . vita_escape(vita_local('/contact', $language) . '?property=' . rawurlencode($title)) . '">' . ($es ? 'SOLICITAR VISITA PRIVADA' : 'REQUEST PRIVATE SHOWING') . '</a>';
     } else {
@@ -246,7 +254,7 @@ try {
     if (isset($vita_config['pages'][$vita_path])) {
         $seo = $vita_config['pages'][$vita_path]; $template = $base === '/' ? 'home' : substr($base, 1);
         if ($base === '/') {
-            $content['featuredProperties'] = array_slice(vita_collection('/properties?featured=1'), 0, 3);
+            $content['featuredProperties'] = array_slice(vita_collection('/properties?featured=1&limit=3'), 0, 3);
             try { $content['testimonials'] = vita_collection('/testimonios-media'); } catch (Throwable $ignored) { $content['testimonials'] = []; }
         }
         if ($base === '/properties') $content['properties'] = vita_collection('/properties');

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import PageHero from '../components/layout/PageHero';
 import RuntimeSlot from '../components/RuntimeSlot';
-import { useSiteContent } from '../context/SiteContentContext';
+import { isInitialDocumentPath, useSiteContent } from '../context/SiteContentContext';
 import { apiRequest } from '../lib/api';
 import { propertyFromApi, type ApiAgent, type ApiProperty, type SiteContent } from '../lib/content';
 import type { Post } from '../lib/posts';
@@ -54,13 +54,17 @@ export default function SpanishPage() {
   useEffect(() => {
     const controller = new AbortController();
     const endpoint = pathname === '/' ? '/properties?featured=1' : pathname === '/properties' ? '/properties' : pathname === '/agents' ? '/real-estate-agents' : pathname === '/insights' ? '/posts' : null;
+    // Skip the request when the server already embedded this data for the current URL.
+    const embedded = pathname === '/' ? initial.featuredProperties : pathname === '/properties' ? initial.properties : pathname === '/agents' ? initial.agents : pathname === '/insights' ? initial.posts : undefined;
+    if (Array.isArray(embedded) && isInitialDocumentPath()) return;
     if (endpoint) apiRequest<unknown>(endpoint, { signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return;
       const data = Array.isArray(result) ? result : (result as { data: ApiAgent[] }).data;
+      if (!Array.isArray(data)) return;
       setContent(current => ({ ...current, ...(pathname === '/agents' ? { agents: data as ApiAgent[] } : pathname === '/insights' ? { posts: data as Post[] } : pathname === '/' ? { featuredProperties: data as ApiProperty[] } : { properties: data as ApiProperty[] }) }));
     }).catch(() => {});
     return () => controller.abort();
-  }, [pathname]);
+  }, [pathname, initial]);
   const properties = pathname === '/' ? content.featuredProperties || [] : content.properties || [];
   const location = search.get('location');
   const visibleProperties = properties.filter(property => !location || property.location.toLowerCase().includes(location.toLowerCase()));
@@ -68,8 +72,8 @@ export default function SpanishPage() {
     <PageHero eyebrow="VITA LUXURY REALTY · TAMPA BAY" rotatingWords={[page.heading]} description={spanishPages[pathname]?.description || page.lead} backgroundImage={hero} badgeText="ASESORÍA INMOBILIARIA" ctaText={pathname === '/contact' ? 'ENVIAR CONSULTA' : 'HABLAR CON UN ASESOR'} ctaLink={pathname === '/contact' ? '#consulta' : '/contact'} ctaSecondaryText="VER PROPIEDADES" ctaSecondaryLink="/properties" />
     <section className="luxury-section" data-aos="localized-content"><div className="section-container">
       <div className="max-w-3xl space-y-5 mb-10"><h2 className="display text-3xl sm:text-4xl">{page.lead}</h2>{page.paragraphs.map(paragraph => <p key={paragraph} className="text-white/75 leading-relaxed">{paragraph}</p>)}</div>
-      {(pathname === '/' || pathname === '/properties') && <RuntimeSlot name={pathname === '/' ? 'featured' : 'properties'}><div className="grid md:grid-cols-2 lg:grid-cols-3 gap-7">{visibleProperties.map(raw => { const property = propertyFromApi(raw, 'es'); return <article key={property.id} className="gold-glass-card overflow-hidden"><Link to={'/properties/' + property.slug}><img src={property.img} alt={property.name} loading="lazy" className="aspect-[3/2] w-full object-cover" /><div className="p-6 space-y-3"><p className="text-xs text-[#f0dda6]">{property.neighborhood}</p><h3 className="display text-2xl">{property.name}</h3><p className="text-xl">{property.price}</p><p className="text-sm text-white/70">{property.beds} habitaciones · {property.baths} baños · {property.sqft} pies²</p><span className="text-[#f0dda6]">Ver propiedad →</span></div></Link></article>; })}</div>{!visibleProperties.length && <p role="status">No hay propiedades disponibles para esta selección.</p>}</RuntimeSlot>}
-      {pathname === '/agents' && <RuntimeSlot name="agents"><div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">{(content.agents || []).map(agent => <article key={agent.id} className="gold-glass-card p-5 space-y-3">{agent.photo_url && <img src={agent.photo_url} alt={agent.name} loading="lazy" className="w-full aspect-[3/4] object-cover" />}<h3 className="display text-2xl">{agent.name}</h3><p>Equipo inmobiliario de VITA</p>{agent.contact?.phone && <a href={'tel:' + agent.contact.phone.replace(/[^+0-9]/g, '')} className="luxury-btn-outline">LLAMAR</a>}{agent.contact?.email && <a className="block break-all text-sm text-[#f0dda6]" href={'mailto:' + agent.contact.email}>{agent.contact.email}</a>}</article>)}</div></RuntimeSlot>}
+      {(pathname === '/' || pathname === '/properties') && <RuntimeSlot name={pathname === '/' ? 'featured' : 'properties'}><div className="grid md:grid-cols-2 lg:grid-cols-3 gap-7">{visibleProperties.map(raw => { const property = propertyFromApi(raw, 'es'); return <article key={property.id} className="gold-glass-card overflow-hidden"><Link to={'/properties/' + property.slug}><img src={property.thumb || property.img} alt={property.name} loading="lazy" decoding="async" className="aspect-[3/2] w-full object-cover" /><div className="p-6 space-y-3"><p className="text-xs text-[#f0dda6]">{property.neighborhood}</p><h3 className="display text-2xl">{property.name}</h3><p className="text-xl">{property.price}</p><p className="text-sm text-white/70">{property.beds} habitaciones · {property.baths} baños · {property.sqft} pies²</p><span className="text-[#f0dda6]">Ver propiedad →</span></div></Link></article>; })}</div>{!visibleProperties.length && <p role="status">No hay propiedades disponibles para esta selección.</p>}</RuntimeSlot>}
+      {pathname === '/agents' && <RuntimeSlot name="agents"><div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">{(content.agents || []).map(agent => <article key={agent.id} className="gold-glass-card p-5 space-y-3">{agent.photo_url && <img src={agent.photo_thumb_url || agent.photo_url} alt={agent.name} loading="lazy" decoding="async" width={480} height={640} className="w-full aspect-[3/4] object-cover" />}<h3 className="display text-2xl">{agent.name}</h3><p>Equipo inmobiliario de VITA</p>{agent.contact?.phone && <a href={'tel:' + agent.contact.phone.replace(/[^+0-9]/g, '')} className="luxury-btn-outline">LLAMAR</a>}{agent.contact?.email && <a className="block break-all text-sm text-[#f0dda6]" href={'mailto:' + agent.contact.email}>{agent.contact.email}</a>}</article>)}</div></RuntimeSlot>}
       {pathname === '/insights' && <RuntimeSlot name="posts"><div className="grid md:grid-cols-2 gap-8">{(content.posts || []).map(post => <article key={post.id} className="gold-glass-card overflow-hidden"><Link to={'/insights/' + post.slug}>{post.featuredImage && <img src={post.featuredImage} alt={post.titleEs || post.title} loading="lazy" className="w-full aspect-video object-cover" />}<div className="p-6 space-y-4"><h3 className="display text-2xl">{post.titleEs || post.title}</h3><p className="text-white/75">{post.excerptEs || post.excerptEn}</p><span className="text-[#f0dda6]">Leer artículo →</span></div></Link></article>)}</div></RuntimeSlot>}
       {['/contact', '/buy', '/sell', '/join-team'].includes(pathname) && <div id="consulta" className="max-w-3xl"><Inquiry application={pathname === '/join-team'} interest={pathname === '/buy' ? 'buy' : pathname === '/sell' ? 'sell' : 'other'} /></div>}
       {pathname === '/about' && <div className="flex flex-wrap gap-4"><Link to="/agents" className="luxury-btn-primary">CONOCE AL EQUIPO</Link><Link to="/contact" className="luxury-btn-outline">SOLICITA UNA CONSULTA</Link></div>}

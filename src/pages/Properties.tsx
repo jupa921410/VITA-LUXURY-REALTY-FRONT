@@ -6,7 +6,7 @@ import { MoveUpRight, SlidersHorizontal, X, Bed, Bath, Maximize2, ShieldCheck, P
 import PageHero from '../components/layout/PageHero';
 import { slugify, type Property } from '../data/properties';
 import { apiRequest } from '../lib/api';
-import { useSiteContent } from '../context/SiteContentContext';
+import { isInitialDocumentPath, useSiteContent } from '../context/SiteContentContext';
 import { propertyFromApi, type ApiProperty } from '../lib/content';
 import { handleImageError } from '../lib/media';
 
@@ -25,12 +25,14 @@ export default function Properties() {
   const [remoteProperties, setRemoteProperties] = useState<Property[]>(() => (initialContent.properties || []).map(property => propertyFromApi(property)));
 
   useEffect(() => {
+    // Already embedded by the server for this URL.
+    if (Array.isArray(initialContent.properties) && isInitialDocumentPath()) return;
     const controller = new AbortController();
     apiRequest<ApiProperty[]>('/properties', { signal: controller.signal })
-      .then(properties => { if (!controller.signal.aborted) setRemoteProperties(properties.map(property => propertyFromApi(property))); })
+      .then(properties => { if (!controller.signal.aborted && Array.isArray(properties)) setRemoteProperties(properties.map(property => propertyFromApi(property))); })
       .catch(() => {});
     return () => controller.abort();
-  }, []);
+  }, [initialContent.properties]);
 
   const filteredProperties = useMemo(() => {
     return remoteProperties
@@ -162,9 +164,10 @@ export default function Properties() {
                   className="relative aspect-[3/2] overflow-hidden bg-[#0F2244]"
                 >
                   <img
-                    src={property.img}
+                    src={property.thumb || property.img}
                     alt={property.name}
                     loading="lazy"
+                    decoding="async"
                     onError={handleImageError}
                     className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-108 filter brightness-[0.96] group-hover:brightness-100"
                   />
@@ -280,6 +283,7 @@ export default function Properties() {
                   <img
                     src={selectedProperty.img}
                     alt={selectedProperty.name}
+                    decoding="async"
                     onError={handleImageError}
                     className="w-full h-full object-cover"
                   />

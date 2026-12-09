@@ -3,7 +3,7 @@ import { X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface ImageLightboxProps {
   isOpen: boolean;
-  images: Array<{ src: string; alt?: string; title?: string }>;
+  images: Array<{ src: string; thumb?: string; alt?: string; title?: string }>;
   initialIndex?: number;
   onClose: () => void;
 }
@@ -119,6 +119,7 @@ export default function ImageLightbox({
             transition: zoom === 1 ? 'transform 0.25s ease' : 'none',
           }}
           className="max-w-full max-h-full object-contain shadow-2xl rounded-xs select-none"
+          decoding="async"
           draggable={false}
         />
       </div>
@@ -159,7 +160,8 @@ export default function ImageLightbox({
                   : 'border-white/20 opacity-50 hover:opacity-100'
               }`}
             >
-              <img src={img.src} alt="" className="w-full h-full object-cover" />
+              {/* Thumbnails, lazily: opening the lightbox must not request every full-size photo at once. */}
+              <img src={img.thumb || img.src} alt="" loading="lazy" decoding="async" width={56} height={40} className="w-full h-full object-cover" />
             </button>
           ))}
         </div>

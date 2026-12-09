@@ -10,6 +10,14 @@ export function SiteContentProvider({ content, children }: { content: SiteConten
 
 export function useSiteContent() { return useContext(SiteContentContext); }
 
+// The embedded snapshot belongs to the URL the document was served for. The PHP
+// controller fetched it from the API moments ago, so pages rendered at that same
+// URL can skip refetching it (one less request to the API host per page view).
+const initialDocumentPath = typeof window === 'undefined' ? null : window.location.pathname;
+export function isInitialDocumentPath(): boolean {
+  return typeof window !== 'undefined' && window.location.pathname === initialDocumentPath;
+}
+
 export function readSiteContent(): SiteContent {
   const element = document.getElementById('site-content');
   if (!element?.textContent) return {};

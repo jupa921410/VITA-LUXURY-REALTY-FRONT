@@ -26,6 +26,8 @@ export interface ApiProperty {
   baths: number;
   sqft: number;
   image: string | null;
+  // Small JPEG of the main image (backend >= thumbnails patch); cards use it when present.
+  imageThumb?: string | null;
   gallery: PropertyMedia[];
   descriptionEn: string | null;
   descriptionEs?: string | null;
@@ -40,6 +42,7 @@ export interface ApiAgent {
   title: string | null;
   bio: string | null;
   photo_url: string | null;
+  photo_thumb_url?: string | null;
   contact?: { email: string | null; phone: string | null; whatsapp: string | null } | null;
 }
 
@@ -64,7 +67,7 @@ export interface SiteContent {
 
 export function propertyFromApi(remote: ApiProperty, language: Language = 'en'): Property {
   const gallery = remote.gallery || [];
-  const location = remote.location.split(',').map(part => part.trim());
+  const location = (remote.location || '').split(',').map(part => part.trim());
   const city = /^(?:FL|Florida)\b/i.test(location.at(-1) || '')
     ? location.at(-2) || location[0] : location[0];
   return {
@@ -75,10 +78,11 @@ export function propertyFromApi(remote: ApiProperty, language: Language = 'en'):
     type: remote.type, beds: remote.beds, baths: remote.baths,
     sqft: Number(remote.sqft).toLocaleString('en-US'),
     img: resolvePropertyImageUrl(remote.image || gallery.find(media => media.src && media.type === 'image')?.src),
+    thumb: remote.imageThumb ? resolvePropertyImageUrl(remote.imageThumb) : undefined,
     gallery: gallery.filter(media => media.src && media.type !== 'iframe360').map(media => resolvePropertyImageUrl(media.src)),
     description: (language === 'es' ? remote.descriptionEs : remote.descriptionEn) || remote.descriptionEn || '',
     amenities: (language === 'es' ? remote.featuresEs : remote.featuresEn) || remote.featuresEn || [],
-    tag: remote.type.toUpperCase(),
+    tag: (remote.type || '').toUpperCase(),
     has360: gallery.some(media => ['image360', 'photo360', 'iframe360'].includes(media.type)),
   };
 }

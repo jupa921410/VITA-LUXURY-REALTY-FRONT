@@ -5,7 +5,7 @@ import { Mail, MessageSquare, Phone, ShieldCheck, Globe, X, LoaderCircle } from 
 import { Link } from 'react-router-dom';
 import PageHero from '../components/layout/PageHero';
 import { apiRequest } from '../lib/api';
-import { useSiteContent } from '../context/SiteContentContext';
+import { isInitialDocumentPath, useSiteContent } from '../context/SiteContentContext';
 import type { ApiAgent } from '../lib/content';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -17,6 +17,7 @@ interface Advisor {
   volume: string;
   languages: string[];
   img: string;
+  thumb: string;
   phone: string;
   email: string;
   bio: string;
@@ -71,7 +72,7 @@ function AdvisorModal({ advisor, spanish, onClose }: { advisor: Advisor; spanish
           <X size={20} />
         </button>
         <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
-          <img src={advisor.img} alt={advisor.name} className="w-full max-h-[55dvh] rounded-sm object-contain bg-[#0F2244]" />
+          <img src={advisor.img} alt={advisor.name} decoding="async" className="w-full max-h-[55dvh] rounded-sm object-contain bg-[#0F2244]" />
           <div className="min-w-0 space-y-4 md:pr-5">
             <p className="text-xs tracking-widest uppercase text-[#B8892F]">{advisor.role}</p>
             <h2 id="advisor-modal-title" className="display text-3xl sm:text-4xl">{advisor.name}</h2>
@@ -89,6 +90,8 @@ function AdvisorModal({ advisor, spanish, onClose }: { advisor: Advisor; spanish
   );
 }
 
+const DEFAULT_ADVISOR_IMAGE = 'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=800&q=85';
+
 function advisorFromApi(agent: ApiAgent): Advisor {
   return {
         id: String(agent.id),
@@ -97,7 +100,9 @@ function advisorFromApi(agent: ApiAgent): Advisor {
         specialty: 'Tampa Bay Private Advisory',
         volume: 'VITA ADVISORY COUNCIL',
         languages: ['English', 'Spanish'],
-        img: agent.photo_url || 'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=800&q=85',
+        img: agent.photo_url || DEFAULT_ADVISOR_IMAGE,
+        // Grid cards use the small thumbnail; the full photo is only loaded in the modal.
+        thumb: agent.photo_thumb_url || agent.photo_url || DEFAULT_ADVISOR_IMAGE,
         phone: agent.contact?.phone || agent.contact?.whatsapp || '',
         email: agent.contact?.email || '',
         bio: agent.bio || 'Private real estate representation across Tampa Bay.',
@@ -111,20 +116,24 @@ export default function Agents() {
   const [selectedAdvisor, setSelectedAdvisor] = useState<Advisor | null>(null);
   const [remoteAdvisors, setRemoteAdvisors] = useState<Advisor[]>(() => (initialContent.agents || []).map(advisorFromApi));
   const [loadStatus, setLoadStatus] = useState<'loading' | 'success' | 'error'>(initialContent.agents ? 'success' : 'loading');
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    // The server already embedded the agents for this exact URL; do not ask the API again.
+    if (reloadKey === 0 && Array.isArray(initialContent.agents) && isInitialDocumentPath()) return;
     const controller = new AbortController();
-    apiRequest<{ data: Array<{ id: number; name: string; title: string | null; bio: string | null; contact?: { email: string | null; phone: string | null; whatsapp: string | null } | null; photo_url: string | null }> }>('/real-estate-agents', { signal: controller.signal })
-      .then(({ data }) => {
+    apiRequest<{ data: ApiAgent[] }>('/real-estate-agents', { signal: controller.signal })
+      .then((payload) => {
         if (controller.signal.aborted) return;
-        setRemoteAdvisors(data.map(advisorFromApi));
+        if (!Array.isArray(payload?.data)) throw new Error('Unexpected agents payload');
+        setRemoteAdvisors(payload.data.map(advisorFromApi));
         setLoadStatus('success');
       })
       .catch(() => {
         if (!controller.signal.aborted) setLoadStatus('error');
       });
     return () => controller.abort();
-  }, []);
+  }, [reloadKey, initialContent.agents]);
 
   const filteredAdvisors = remoteAdvisors.filter((adv) => {
     if (selectedSpecialty === 'All') return true;
@@ -204,9 +213,12 @@ export default function Agents() {
               </div>
             )}
             {loadStatus === 'error' && (
-              <p role="alert" className="col-span-full py-12 text-center text-white/70">
-                {language === 'es' ? 'No se pudieron cargar los agentes. Intenta recargar la pagina.' : 'Unable to load advisors. Please try refreshing the page.'}
-              </p>
+              <div role="alert" className="col-span-full py-12 text-center text-white/70 space-y-4">
+                <p>{language === 'es' ? 'No se pudieron cargar los agentes en este momento.' : 'Unable to load advisors right now.'}</p>
+                <button type="button" onClick={() => { setLoadStatus('loading'); setReloadKey(key => key + 1); }} className="luxury-btn-outline">
+                  {language === 'es' ? 'REINTENTAR' : 'TRY AGAIN'}
+                </button>
+              </div>
             )}
             {loadStatus === 'success' && filteredAdvisors.length === 0 && (
               <div role="status" className="col-span-full text-center py-12 space-y-4">
@@ -238,9 +250,12 @@ export default function Agents() {
                 {/* Advisor Photo */}
                 <div className="relative aspect-[3/4] overflow-hidden bg-[#0F2244]">
                   <img
-                    src={adv.img}
+                    src={adv.thumb}
                     alt={adv.name}
                     loading="lazy"
+                    decoding="async"
+                    width={480}
+                    height={640}
                     className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-105 filter contrast-[1.05]"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#0C1730] via-transparent to-transparent opacity-80" />

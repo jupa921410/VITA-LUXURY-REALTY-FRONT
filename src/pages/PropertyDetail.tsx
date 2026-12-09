@@ -1,6 +1,6 @@
 import { translateStatic } from '../lib/spanish';
 import { notFoundSeo } from '../lib/seo';
-import { useSiteContent } from '../context/SiteContentContext';
+import { isInitialDocumentPath, useSiteContent } from '../context/SiteContentContext';
 import { useLanguage } from '../context/LanguageContext';
 import { propertyFromApi, type ApiProperty } from '../lib/content';
 import { propertySeo } from '../lib/seo';
@@ -73,6 +73,29 @@ function getEmbedSource(media: PropertyMediaItem) {
   return document.querySelector('iframe')?.getAttribute('src') || null;
 }
 
+// Show a handful of gallery thumbnails first; the rest are only requested when the
+// visitor asks for them. Each thumbnail is a separate image request to the API host.
+const INITIAL_THUMBNAILS = 8;
+
+function normalizeMedia(remote: ApiProperty): PropertyMediaItem[] | null {
+  const normalizedGallery = (remote.gallery || []).map((media) => ({
+    ...media,
+    src: media.src ? resolvePropertyImageUrl(media.src) : undefined,
+    thumbnail: media.thumbnail ? resolvePropertyImageUrl(media.thumbnail) : undefined,
+  }));
+  const availableMedia = normalizedGallery.filter((media) => media.src || media.embedCode);
+  return availableMedia.length
+    ? availableMedia
+    : remote.image
+      ? [{ type: 'image', src: resolvePropertyImageUrl(remote.image), alt: remote.title }]
+      : null;
+}
+
+function isUsableProperty(remote: unknown): remote is ApiProperty {
+  const value = remote as Partial<ApiProperty> | null;
+  return !!value && typeof value.slug === 'string' && typeof value.title === 'string' && typeof value.location === 'string';
+}
+
 export default function PropertyDetailRoute() {
   const { slug } = useParams();
   return <PropertyDetail key={slug} />;
@@ -90,7 +113,9 @@ function PropertyDetail() {
   const [loading, setLoading] = useState(!initialProperty);
   const [notFound, setNotFound] = useState(false);
   const [remoteProperty, setRemoteProperty] = useState<ApiProperty | null>(initialProperty || null);
-  const [remoteMedia, setRemoteMedia] = useState<PropertyMediaItem[] | null>(initialProperty?.gallery?.filter(media => media.src || media.embedCode) || null);
+  const [remoteMedia, setRemoteMedia] = useState<PropertyMediaItem[] | null>(() => initialProperty ? normalizeMedia(initialProperty) : null);
+  const [showAllThumbnails, setShowAllThumbnails] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Sidebar contact form state
   const [inquiryName, setInquiryName] = useState('');
@@ -111,29 +136,26 @@ function PropertyDetail() {
 
   useEffect(() => {
     if (!slug) return;
+    // The PHP page already embedded this listing (fetched from the API seconds ago).
+    // Re-requesting it on load doubled the API calls for every listing visit.
+    if (reloadKey === 0 && initialProperty && isInitialDocumentPath()) return;
     let active = true;
     apiRequest<ApiProperty>(`/properties/${encodeURIComponent(slug)}`).then((remote) => {
       if (!active) return;
-      const normalizedGallery = (remote.gallery || []).map((media) => ({
-        ...media,
-        src: media.src ? resolvePropertyImageUrl(media.src) : undefined,
-        thumbnail: media.thumbnail ? resolvePropertyImageUrl(media.thumbnail) : undefined,
-      }));
-      const availableMedia = normalizedGallery.filter((media) => media.src || media.embedCode);
-      setRemoteMedia(availableMedia.length
-        ? availableMedia
-        : remote.image
-          ? [{ type: 'image', src: resolvePropertyImageUrl(remote.image), alt: remote.title }]
-          : null);
+      // Guard against anything that is not a listing (e.g. an empty or challenge body),
+      // otherwise rendering would throw and blank the whole page.
+      if (!isUsableProperty(remote)) throw new Error('Unexpected property payload');
+      setRemoteMedia(normalizeMedia(remote));
       setRemoteProperty(remote);
     }).catch(error => {
       if (!active) return;
-      setRemoteProperty(null);
+      // Keep showing the listing we already have; only fall back to the error screen without one.
+      if (!initialProperty) setRemoteProperty(null);
       setNotFound(isMissingContentError(error));
     })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [slug]);
+  }, [slug, reloadKey, initialProperty]);
 
 
   useEffect(() => {
@@ -188,6 +210,15 @@ function PropertyDetail() {
             ? 'This property address may be confidential, recently acquired off-market, or the URL slug may have changed.'
             : 'We could not reach the property collection. Please try again shortly.'}
         </p>
+        {!loading && !notFound && (
+          <button
+            type="button"
+            onClick={() => { setLoading(true); setReloadKey(key => key + 1); }}
+            className="luxury-btn-outline mb-4"
+          >
+            {language === 'es' ? 'REINTENTAR' : 'TRY AGAIN'}
+          </button>
+        )}
         <Link to="/properties" className="luxury-btn-primary">
           <ArrowLeft size={16} />
           <span>{translateStatic("RETURN TO THE COLLECTION", language)}</span>
@@ -208,7 +239,12 @@ function PropertyDetail() {
   // Filter 2D images for full-screen Lightbox
   const lightboxImages = mediaItems
     .filter((m) => !is360Media(m) && !isVideo(m) && !isIframe360(m) && m.src)
-    .map((m) => ({ src: m.src as string, alt: m.alt || property.name }));
+    .map((m) => ({ src: m.src as string, thumb: m.thumbnail, alt: m.alt || property.name }));
+
+  const thumbnailCount = showAllThumbnails || selectedMediaIndex >= INITIAL_THUMBNAILS
+    ? mediaItems.length
+    : Math.min(mediaItems.length, INITIAL_THUMBNAILS);
+  const hiddenThumbnails = mediaItems.length - thumbnailCount;
 
   const currentLightboxIndex = Math.max(
     0,
@@ -296,9 +332,10 @@ function PropertyDetail() {
               <div className="relative w-full h-full flex items-center justify-center bg-[#070e1b] overflow-hidden group">
                 {/* Ambient blurred backdrop for luxury framing without empty voids */}
                 <img
-                  src={activeMedia.src}
+                  src={activeMedia.thumbnail || activeMedia.src}
                   alt=""
                   aria-hidden="true"
+                  decoding="async"
                   className="absolute inset-0 w-full h-full object-cover filter blur-3xl scale-110 opacity-20 pointer-events-none"
                 />
 
@@ -306,6 +343,8 @@ function PropertyDetail() {
                 <img
                   src={activeMedia.src}
                   alt={activeMedia.alt || property.name}
+                  decoding="async"
+                  fetchPriority="high"
                   onError={handleImageError}
                   onClick={() => setIsLightboxOpen(true)}
                   className={`relative z-10 max-w-full max-h-full ${
@@ -347,7 +386,7 @@ function PropertyDetail() {
           {/* Property media gallery thumbnails: images, videos, and 360 tours */}
           {mediaItems.length > 1 && (
             <div className="flex items-center gap-3 overflow-x-auto pb-2 scrollbar-thin">
-              {mediaItems.map((media, i) => {
+              {mediaItems.slice(0, thumbnailCount).map((media, i) => {
                 const is360 = is360Media(media);
                 const isVid = isVideo(media);
                 const isIframe = isIframe360(media);
@@ -365,6 +404,10 @@ function PropertyDetail() {
                       <img
                         src={media.thumbnail || media.src}
                         alt={media.alt || `Media ${i + 1}`}
+                        loading="lazy"
+                        decoding="async"
+                        width={112}
+                        height={80}
                         onError={handleImageError}
                         className="w-full h-full object-cover"
                       />
@@ -385,6 +428,15 @@ function PropertyDetail() {
                   </button>
                 );
               })}
+              {hiddenThumbnails > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllThumbnails(true)}
+                  className="relative w-28 h-20 rounded-sm border border-[#B8892F]/60 shrink-0 bg-[#0F2244] text-[11px] font-accent tracking-wider text-[#f0dda6] hover:bg-[#132C52]"
+                >
+                  +{hiddenThumbnails} {language === 'es' ? 'FOTOS' : 'PHOTOS'}
+                </button>
+              )}
             </div>
           )}
         </div>

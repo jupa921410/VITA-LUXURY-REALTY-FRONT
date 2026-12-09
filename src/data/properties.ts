@@ -11,6 +11,7 @@ export interface Property {
   baths: number;
   sqft: string;
   img: string;
+  thumb?: string;
   gallery: string[];
   description: string;
   amenities: string[];
