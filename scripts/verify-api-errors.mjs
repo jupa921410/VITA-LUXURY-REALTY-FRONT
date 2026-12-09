@@ -83,3 +83,20 @@ test('successful content and validation messages keep their existing API contrac
     return true;
   });
 });
+
+test('GET requests stay simple for cross-origin browsers while JSON writes declare their body', async t => {
+  const { apiRequest } = await loadApi();
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    if (url === '/config.json') return Response.json({ apiUrl: 'https://api.example.test/api' });
+    const headers = new Headers(options.headers);
+    assert.equal(headers.get('Accept'), 'application/json');
+    if (url.endsWith('/properties')) {
+      assert.equal(headers.has('Content-Type'), false);
+      return Response.json([]);
+    }
+    assert.equal(headers.get('Content-Type'), 'application/json');
+    return Response.json({ ok: true });
+  });
+  assert.deepEqual(await apiRequest('/properties'), []);
+  assert.deepEqual(await apiRequest('/contact', { method: 'POST', body: JSON.stringify({ name: 'Test' }) }), { ok: true });
+});

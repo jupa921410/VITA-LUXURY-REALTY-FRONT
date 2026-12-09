@@ -23,27 +23,34 @@ async function getApiBaseUrl(): Promise<string> {
   const developmentUrl = import.meta.env.DEV ? import.meta.env.VITE_API_URL : undefined;
   if (developmentUrl?.trim()) return developmentUrl.trim().replace(/\/+$/, '');
 
-  configPromise ??= fetch('/config.json', { cache: 'no-store' })
-    .then(async (response) => {
-      if (!response.ok) throw new Error('No se pudo cargar config.json.');
-      const config = await response.json();
-      const value = typeof config.apiUrl === 'string' ? config.apiUrl.trim() : '';
-      const url = new URL(value);
-      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-        throw new Error('La URL del backend en config.json no es valida.');
-      }
-      return value.replace(/\/+$/, '');
-    })
-    .catch((error) => {
-      configPromise = undefined;
-      throw error;
-    });
+  if (!configPromise) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    configPromise = fetch('/config.json', { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('No se pudo cargar config.json.');
+        const config = await response.json();
+        const value = typeof config.apiUrl === 'string' ? config.apiUrl.trim() : '';
+        const url = new URL(value);
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+          throw new Error('La URL del backend en config.json no es valida.');
+        }
+        return value.replace(/\/+$/, '');
+      })
+      .finally(() => clearTimeout(timeout))
+      .catch((error) => {
+        configPromise = undefined;
+        if (controller.signal.aborted) throw new Error('La carga de config.json excedio el tiempo limite.');
+        throw error;
+      });
+  }
   return configPromise;
 }
 
 // Responses the server may recover from on its own (rate limit, firewall, outage).
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 const RETRY_DELAY_MS = 1500;
+const REQUEST_TIMEOUT_MS = 15_000;
 // Identical GETs share one network request and are reused briefly, so remounts,
 // StrictMode and back/forward navigation do not hit the API host again.
 const RESPONSE_CACHE_MS = 60_000;
@@ -58,17 +65,19 @@ function friendlyMessage(): string {
 }
 
 function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'AbortError';
+  return error instanceof Error && error.name === 'AbortError';
 }
 
-function abortError(): DOMException {
-  return new DOMException('The operation was aborted.', 'AbortError');
+function abortError(): Error {
+  const error = new Error('The operation was aborted.');
+  error.name = 'AbortError';
+  return error;
 }
 
 // Parses JSON without trusting the status code: a firewall challenge (Imunify360
 // "One moment, please...") answers with an HTML page instead of JSON.
 async function readJson(response: Response): Promise<{ ok: true; value: unknown } | { ok: false }> {
-  const text = await response.text().catch(() => '');
+  const text = await response.text();
   if (!text.trim()) return { ok: true, value: {} };
   try {
     return { ok: true, value: JSON.parse(text) };
@@ -78,25 +87,52 @@ async function readJson(response: Response): Promise<{ ok: true; value: unknown 
 }
 
 async function send(url: string, options: RequestInit): Promise<unknown> {
-  // A Content-Type header on a GET turns it into a CORS "non-simple" request,
-  // which costs an extra OPTIONS preflight to the API host. Only send it with a body.
-  const hasJsonBody = options.body != null && !(options.body instanceof FormData);
+  const headers = new Headers(options.headers);
+  if (!headers.has('Accept')) headers.set('Accept', 'application/json');
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  if (typeof options.body === 'string' && !isFormData && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const controller = new AbortController();
+  const externalSignal = options.signal;
+  if (externalSignal?.aborted) throw abortError();
+  const abortFromCaller = () => controller.abort();
+  externalSignal?.addEventListener('abort', abortFromCaller, { once: true });
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+  const cleanup = () => {
+    clearTimeout(timeout);
+    externalSignal?.removeEventListener('abort', abortFromCaller);
+  };
+
   let response: Response;
   try {
     response = await fetch(url, {
       ...options,
-      headers: {
-        Accept: 'application/json',
-        ...(hasJsonBody ? { 'Content-Type': 'application/json' } : {}),
-        ...options.headers,
-      },
+      headers,
+      signal: controller.signal,
     });
   } catch (error) {
+    cleanup();
+    if (externalSignal?.aborted) throw abortError();
+    if (timedOut) throw new ApiError(friendlyMessage(), 408, true);
     if (isAbortError(error)) throw error;
     throw new ApiError(friendlyMessage(), 0, true);
   }
 
-  const parsed = await readJson(response);
+  let parsed: Awaited<ReturnType<typeof readJson>>;
+  try {
+    parsed = await readJson(response);
+  } catch {
+    cleanup();
+    if (externalSignal?.aborted) throw abortError();
+    if (timedOut) throw new ApiError(friendlyMessage(), 408, true);
+    throw new ApiError(friendlyMessage(), 503, true);
+  }
+  cleanup();
   const status = response.status;
   if (!response.ok) {
     const blocked = status === 403 || status === 429 || status >= 500;

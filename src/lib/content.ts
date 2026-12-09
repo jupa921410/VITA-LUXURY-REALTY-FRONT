@@ -67,13 +67,13 @@ export interface SiteContent {
 
 export function propertyFromApi(remote: ApiProperty, language: Language = 'en'): Property {
   const gallery = remote.gallery || [];
-  const location = (remote.location || '').split(',').map(part => part.trim());
-  const city = /^(?:FL|Florida)\b/i.test(location.at(-1) || '')
-    ? location.at(-2) || location[0] : location[0];
+  const location = (remote.location || '').split(',').map(part => part.trim()).filter(Boolean);
+  const stateIndex = location.findIndex(part => /^(?:FL|Florida)\b/i.test(part));
+  const city = (stateIndex > 0 ? location[stateIndex - 1] : location.length > 1 ? location[location.length - 1] : location[0]) || '';
   return {
     id: String(remote.id), slug: remote.slug,
     name: language === 'es' ? remote.titleEs || remote.title : remote.title,
-    city, neighborhood: location[0] === city ? remote.location : location[0],
+    city, neighborhood: location[0] === city ? '' : location[0] || '',
     priceNum: Number(remote.price), price: `$${Number(remote.price).toLocaleString('en-US')}`,
     type: remote.type, beds: remote.beds, baths: remote.baths,
     sqft: Number(remote.sqft).toLocaleString('en-US'),

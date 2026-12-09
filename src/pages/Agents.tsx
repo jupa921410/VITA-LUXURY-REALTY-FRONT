@@ -1,7 +1,7 @@
 import RuntimeSlot from '../components/RuntimeSlot';
 import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { Mail, MessageSquare, Phone, ShieldCheck, Globe, X, LoaderCircle } from 'lucide-react';
+import { Mail, MessageSquare, Phone, ShieldCheck, Globe, X, LoaderCircle, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import PageHero from '../components/layout/PageHero';
 import { apiRequest } from '../lib/api';
@@ -13,7 +13,6 @@ interface Advisor {
   id: string;
   name: string;
   role: string;
-  specialty: string;
   volume: string;
   languages: string[];
   img: string;
@@ -76,7 +75,6 @@ function AdvisorModal({ advisor, spanish, onClose }: { advisor: Advisor; spanish
           <div className="min-w-0 space-y-4 md:pr-5">
             <p className="text-xs tracking-widest uppercase text-[#B8892F]">{advisor.role}</p>
             <h2 id="advisor-modal-title" className="display text-3xl sm:text-4xl">{advisor.name}</h2>
-            <p className="text-sm text-[#f0dda6]">{advisor.specialty}</p>
             <p className="text-xs tracking-wider text-[#B8892F]">{advisor.volume}</p>
             <p className="whitespace-pre-line break-words text-sm leading-relaxed text-white/75">{advisor.bio}</p>
             <p className="flex items-center gap-2 text-xs text-white/60"><Globe size={14} />{advisor.languages.join(' / ')}</p>
@@ -94,25 +92,35 @@ const DEFAULT_ADVISOR_IMAGE = 'https://images.unsplash.com/photo-1560250097-0b93
 
 function advisorFromApi(agent: ApiAgent): Advisor {
   return {
-        id: String(agent.id),
-        name: agent.name,
-        role: agent.title || 'Real Estate Advisor',
-        specialty: 'Tampa Bay Private Advisory',
-        volume: 'VITA ADVISORY COUNCIL',
-        languages: ['English', 'Spanish'],
-        img: agent.photo_url || DEFAULT_ADVISOR_IMAGE,
-        // Grid cards use the small thumbnail; the full photo is only loaded in the modal.
-        thumb: agent.photo_thumb_url || agent.photo_url || DEFAULT_ADVISOR_IMAGE,
-        phone: agent.contact?.phone || agent.contact?.whatsapp || '',
-        email: agent.contact?.email || '',
-        bio: agent.bio || 'Private real estate representation across Tampa Bay.',
-      };
+    id: String(agent.id),
+    name: agent.name,
+    role: agent.title || 'Real Estate Advisor',
+    volume: 'VITA ADVISORY COUNCIL',
+    languages: ['English', 'Spanish'],
+    img: agent.photo_url || DEFAULT_ADVISOR_IMAGE,
+    thumb: agent.photo_thumb_url || agent.photo_url || DEFAULT_ADVISOR_IMAGE,
+    phone: agent.contact?.phone || agent.contact?.whatsapp || '',
+    email: agent.contact?.email || '',
+    bio: agent.bio || 'Private real estate representation across Tampa Bay.',
+  };
+}
+
+function isApiAgent(value: unknown): value is ApiAgent {
+  if (!value || typeof value !== 'object') return false;
+  const agent = value as Partial<ApiAgent>;
+  const optionalTextFields = [agent.title, agent.bio, agent.photo_url, agent.photo_thumb_url];
+  if (typeof agent.id !== 'number' || typeof agent.name !== 'string') return false;
+  if (!optionalTextFields.every(field => field === undefined || field === null || typeof field === 'string')) return false;
+  if (agent.contact === undefined || agent.contact === null) return true;
+  if (typeof agent.contact !== 'object') return false;
+  return [agent.contact.email, agent.contact.phone, agent.contact.whatsapp]
+    .every(field => field === undefined || field === null || typeof field === 'string');
 }
 
 export default function Agents() {
   const initialContent = useSiteContent();
   const { t, language } = useLanguage();
-  const [selectedSpecialty, setSelectedSpecialty] = useState('All');
+  const [query, setQuery] = useState('');
   const [selectedAdvisor, setSelectedAdvisor] = useState<Advisor | null>(null);
   const [remoteAdvisors, setRemoteAdvisors] = useState<Advisor[]>(() => (initialContent.agents || []).map(advisorFromApi));
   const [loadStatus, setLoadStatus] = useState<'loading' | 'success' | 'error'>(initialContent.agents ? 'success' : 'loading');
@@ -122,11 +130,16 @@ export default function Agents() {
     // The server already embedded the agents for this exact URL; do not ask the API again.
     if (reloadKey === 0 && Array.isArray(initialContent.agents) && isInitialDocumentPath()) return;
     const controller = new AbortController();
-    apiRequest<{ data: ApiAgent[] }>('/real-estate-agents', { signal: controller.signal })
+    apiRequest<unknown>('/real-estate-agents', { signal: controller.signal })
       .then((payload) => {
         if (controller.signal.aborted) return;
-        if (!Array.isArray(payload?.data)) throw new Error('Unexpected agents payload');
-        setRemoteAdvisors(payload.data.map(advisorFromApi));
+        const agents = Array.isArray(payload)
+          ? payload
+          : payload && typeof payload === 'object' && 'data' in payload
+            ? payload.data
+            : null;
+        if (!Array.isArray(agents) || !agents.every(isApiAgent)) throw new Error('Unexpected agents payload');
+        setRemoteAdvisors(agents.map(advisorFromApi));
         setLoadStatus('success');
       })
       .catch(() => {
@@ -135,10 +148,9 @@ export default function Agents() {
     return () => controller.abort();
   }, [reloadKey, initialContent.agents]);
 
-  const filteredAdvisors = remoteAdvisors.filter((adv) => {
-    if (selectedSpecialty === 'All') return true;
-    return adv.specialty.toLowerCase().includes(selectedSpecialty.toLowerCase());
-  });
+  const filteredAdvisors = remoteAdvisors.filter((advisor) =>
+    `${advisor.name} ${advisor.role} ${advisor.bio}`.toLowerCase().includes(query.trim().toLowerCase()),
+  );
 
   return (
     <main className="bg-[#0C1730] text-white">
@@ -186,22 +198,17 @@ export default function Agents() {
               </h2>
             </div>
 
-            {/* Filter */}
-            <div className="flex flex-wrap items-center gap-2">
-              {['All', 'Tampa Bay', 'Waterfront', 'South Tampa', 'Clearwater'].map((spec) => (
-                <button
-                  key={spec}
-                  onClick={() => setSelectedSpecialty(spec)}
-                  className={`text-[10px] font-semibold tracking-wider px-3.5 py-1.5 rounded-sm transition-all ${
-                    selectedSpecialty === spec
-                      ? 'bg-[#B8892F] text-[#0C1730] font-bold shadow-[0_0_15px_rgba(184,137,47,0.4)]'
-                      : 'bg-[#132C52] text-white/70 hover:text-white border border-white/10'
-                  }`}
-                >
-                  {spec.toUpperCase()}
-                </button>
-              ))}
-            </div>
+            <label className="relative block w-full md:max-w-sm">
+              <span className="sr-only">{language === 'es' ? 'Buscar asesores' : 'Search advisors'}</span>
+              <Search aria-hidden="true" size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-[#B8892F]" />
+              <input
+                type="search"
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+                placeholder={language === 'es' ? 'Buscar por nombre o cargo' : 'Search by name or role'}
+                className="luxury-input min-h-12 w-full !pl-11"
+              />
+            </label>
           </div>
 
           <RuntimeSlot name="agents">
@@ -215,7 +222,7 @@ export default function Agents() {
             {loadStatus === 'error' && (
               <div role="alert" className="col-span-full py-12 text-center text-white/70 space-y-4">
                 <p>{language === 'es' ? 'No se pudieron cargar los agentes en este momento.' : 'Unable to load advisors right now.'}</p>
-                <button type="button" onClick={() => { setLoadStatus('loading'); setReloadKey(key => key + 1); }} className="luxury-btn-outline">
+                <button type="button" onClick={() => { setLoadStatus('loading'); setReloadKey(key => key + 1); }} className="luxury-btn-outline min-h-11">
                   {language === 'es' ? 'REINTENTAR' : 'TRY AGAIN'}
                 </button>
               </div>
@@ -225,9 +232,9 @@ export default function Agents() {
                 <p className="text-white/70">
                   {remoteAdvisors.length === 0
                     ? (language === 'es' ? 'No hay agentes disponibles en este momento.' : 'No advisors are available at the moment.')
-                    : (language === 'es' ? 'No hay agentes para esta especialidad.' : 'No advisors match this specialty.')}
+                    : (language === 'es' ? 'No hay agentes que coincidan con tu búsqueda.' : 'No advisors match your search.')}
                 </p>
-                {remoteAdvisors.length > 0 && <button onClick={() => setSelectedSpecialty('All')} className="luxury-btn-outline">
+                {remoteAdvisors.length > 0 && <button onClick={() => setQuery('')} className="luxury-btn-outline">
                   {language === 'es' ? 'VER TODOS LOS AGENTES' : 'VIEW ALL ADVISORS'}
                 </button>}
               </div>
@@ -271,9 +278,6 @@ export default function Agents() {
                     <h3 className="display text-2xl text-white font-normal mt-1">
                       {adv.name}
                     </h3>
-                    <p className="text-xs text-[#f0dda6]/80 font-medium mt-1">
-                      {adv.specialty}
-                    </p>
                     <p className="text-xs text-white/60 font-light mt-3 leading-relaxed line-clamp-3">
                       {adv.bio.length > 160 ? adv.bio.slice(0, 157).replace(/\s+\S*$/, '') + '...' : adv.bio}
                     </p>
